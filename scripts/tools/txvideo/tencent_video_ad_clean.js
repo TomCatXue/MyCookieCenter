@@ -1,8 +1,15 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-11-24.r11
+ * 版本: 2026-12-01.r12
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r12 (2026-12-01)：修请求阶段回写 body 不更新 Content-Length 的致命 bug。
+ *   实测 14:04 的 HAR 里 i.video.qq.com 152 个请求全部 status=0、
+ *   timings 的 dns/connect/ssl 全 -1 —— 请求发出去了但服务端丢弃。
+ *   原因是 $done({ body }) 只换了 body，Content-Length 还是旧值，
+ *   HTTP/2 帧长度对不上，服务端直接断流。现在回写时同步改写该头。
+ *   （同 HAR 里其他域名成功率 92%~100%，只有这个域名 0%，可确认是脚本问题。）
  *
  * r11 (2026-11-24)：响应侧新增单趟多模式预检（hasAnyMarker）。
  *   i.video.qq.com 根路径承载全部 tRPC 调用，01:43 曾一分钟触发 183 对脚本求值，
@@ -10,7 +17,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-11-24.r11";
+const SCRIPT_VERSION = "2026-12-01.r12";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1051,7 +1058,16 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
           const raw = $request.body !== undefined ? $request.body : $request.bodyBytes;
           const b = toU8(raw);
           const r = b && b.length ? onTrpcRequest(b) : null;
-          $done(r ? { body: r } : {});
+          if (!r) { $done({}); return; }
+          // 请求体被改写后必须同步 Content-Length。
+          // Loon 回写 body 时不会自动改这个头，长度对不上服务端会直接丢帧，
+          // 表现为 HAR 里该请求 status=0、timings 全 -1（连接建立后无响应）。
+          const rh = copyHeaders($request.headers);
+          for (const key of Object.keys(rh)) {
+            if (key.toLowerCase() === "content-length") delete rh[key];
+          }
+          rh["Content-Length"] = String(r.length);
+          $done({ body: r, headers: rh });
           return;
         }
         $done({});
