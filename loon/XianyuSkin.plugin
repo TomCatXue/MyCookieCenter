@@ -1,0 +1,20 @@
+#!name = 闲鱼皮肤
+#!desc = 进闲鱼皮肤中心点开任意皮肤详情页自动采集素材，之后聊天 / 闲鱼号 / 我的页面自动换上该皮肤（仅自己可见）。重开闲鱼生效。
+#!openUrl = https://apps.apple.com/app/id510909506
+#!author = TomCatXue
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/xianyu_app.jpg
+#!tag = 皮肤,装扮,闲鱼,本地注入
+#!type = normal
+#!system = iOS,iPadOS
+#!version = 0.2.0
+#!date = 2026-12-01 19:40
+
+[Script]
+# 采集：进皮肤详情页时读取素材写本地存储
+response if ${url} ~= /^https?:\/\/acs\.m\.goofish\.com\/gw\/mtop\.idle\.user\.dress\.theme\.detail\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu_skin.js?v=b8bf52ee") with tag="[闲鱼皮肤]采集", timeout=15, requires_body=true
+# 注入：聊天 / 闲鱼号等界面拉已拥有资产列表时替换成采集到的皮肤
+response if ${url} ~= /^https?:\/\/acs\.m\.goofish\.com\/gw\/mtop\.idle\.user\.dress\.instance\.list\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu_skin.js?v=b8bf52ee") with tag="[闲鱼皮肤]注入", timeout=15, requires_body=true
+
+[MitM]
+hostname = acs.m.goofish.com
