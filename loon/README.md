@@ -23,7 +23,6 @@
 | [**Duolingo.plugin**](./Duolingo.plugin) (v3.0.0) | **订阅解锁**：注入 Gold 家庭订阅，解锁免广告 / 无限心 / AI 功能 (j4gm4g 原作) | 规则型，无需开关 |
 | [**MiguMusic.plugin**](./MiguMusic.plugin) (v1.0.1) | **去广告**：关闭开屏与运营广告、清空营销位、注入 no_ads 权益、拦截推广 SDK | 规则型，无需开关 |
 | [`XczCandle.plugin`](./XczCandle.plugin) (v1.0.0) | 西窗烛：会员标记注入，解锁客户端本地会员分支（ddgksf2013 原作，上游已下架留存版） | 规则型，无需开关 |
-| [`XianyuSkin.plugin`](./XianyuSkin.plugin) (v0.2.0) | 闲鱼皮肤：进皮肤中心点详情页采集素材，聊天/闲鱼号/我的页面本地换肤（仅自己可见） | 规则型，无需开关 |
 
 ## 使用
 
