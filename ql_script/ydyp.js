@@ -559,6 +559,138 @@ class YP {
     if (skipped.length) this.log(`• 未领到: ${skipped.join('；')}`);
   }
 
+  // 拉取任务列表（taskListV3，App 同款）
+  async taskList() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/task/taskListV3`, {
+      method: 'POST',
+      data: { marketname: 'sign_in_3', client: 1, clientVersion: CLIENT_VERSION },
+      headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+    });
+    if (!data || data.code !== 0) return [];
+    return toArray(data.result);
+  }
+
+  // 点击/注册任务（key=task 通用）
+  async clickTask(taskId, key = 'task') {
+    return this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/task/click`, {
+      params: { key, id: taskId },
+    });
+  }
+
+  // 任务中心：遍历任务，能自动完成的就点击完成
+  async taskCenter() {
+    const tasks = await this.taskList();
+    if (!tasks.length) {
+      this.log('• 任务: 获取失败或无任务');
+      return;
+    }
+    let done = 0;
+    const manual = [];
+    for (const task of tasks) {
+      const id = task.id;
+      const name = stripTags(task.name || '');
+      const state = task.state || '';
+      if (state === 'FINISH') continue; // 已完成跳过
+      const stepTypes = toArray(task.stepTypeSet || []);
+      // 只有「点击型」任务能脚本完成（含 click 步骤，或特殊可自动化的 id）
+      const canAuto = stepTypes.includes('click')
+        || id === 106   // 手动上传文件（自动建 0KB 文件）
+        || id === 434   // 分享文件
+        || id === 585   // AI相机
+        || id === 319;  // 戳一戳
+      if (!canAuto) {
+        manual.push(name);
+        continue;
+      }
+      if (id === 319) {
+        // 戳一戳：可重复多次
+        let ok = 0;
+        for (let i = 0; i < 3; i++) {
+          const r = await this.clickTask(id, 'task');
+          if (r && r.code === 0) ok++;
+          await sleep(200);
+        }
+        this.log(ok ? `• 任务「${name}」: 戳一戳 ${ok} 次` : `• 任务「${name}」: 戳一戳失败 ${(r && r.msg) || ''}`);
+        if (ok) done++;
+        continue;
+      }
+      // 通用 click 型任务
+      const r = await this.clickTask(id, 'task');
+      if (r && r.code === 0) {
+        this.log(`• 任务「${name}」: 已完成`);
+        done++;
+      } else {
+        // 有些任务需要 doTaskPost 上报
+        manual.push(name);
+      }
+      await sleep(300);
+    }
+    if (manual.length) this.log(`• 需手动任务(${manual.length}): ${manual.join('、')}`);
+    this.log(`• 任务中心: 自动完成 ${done} 个`);
+  }
+
+  // 签到翻倍：每月一次，查可领翻倍云朵
+  async claimMultipleClouds() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/multiple`);
+    if (!data || data.code !== 0) return;
+    const result = data.result || {};
+    const count = Number(result.cloudCount || 0);
+    if (count > 0) this.log(`• 签到翻倍: 可领 ${count} 云朵`);
+  }
+
+  // 复活卡：漏签补卡奖励
+  async claimRevivalReward() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/receiveRevivalReward`, {
+      method: 'POST',
+      data: {},
+      retries: 2,
+    });
+    if (!data) return;
+    if (data.code === 0) {
+      const result = data.result || {};
+      const reward = Number(result.rewardClouds || 0);
+      if (reward) this.log(`• 复活卡: 领取 ${reward} 云朵`);
+    }
+  }
+
+  // 膨胀云朵：上月备份后本月可领
+  async claimTaskExpansion() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/taskExpansion`);
+    if (!data || data.code !== 0) return;
+    const result = data.result || {};
+    const acceptDate = result.acceptDate;
+    if (result.preMonthBackup && !result.curMonthBackupTaskAccept && acceptDate) {
+      const r = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/receiveTaskExpansion`, {
+        params: { acceptDate },
+      });
+      if (r && r.code === 0) {
+        const cloudCount = (r.result && r.result.cloudCount) || '';
+        this.log(`• 膨胀云朵: 领取 ${cloudCount} 云朵`);
+      }
+    }
+  }
+
+  // 连续备份奖励：本月备份后领取
+  async claimBackupReward() {
+    // 先查状态
+    let info = await this.requestMarketJson(`${MARKET_BASE_URL}/market/backupgift/info`);
+    if (!info || info.code !== 0) {
+      // 回退老域名
+      info = await this.requestMarketJson('https://caiyun.feixin.10086.cn/market/backupgift/info');
+    }
+    if (!info || info.code !== 0) return;
+    const state = (info.result || {}).state;
+    if (state === 0) {
+      const r = await this.requestMarketJson(`${MARKET_BASE_URL}/market/backupgift/receive`);
+      if (r && r.code === 0) {
+        const got = (r.result && (r.result.result || r.result)) || '';
+        this.log(`• 连续备份奖励: 领取 ${got} 云朵`);
+      }
+    } else if (state === -1) {
+      this.log('• 连续备份: 本月未备份，无奖励');
+    }
+  }
+
   async run() {
     await this.guard(() => this.refreshAuthorizationToken());
     if (!await this.guard(() => this.jwt())) {
@@ -568,6 +700,12 @@ class YP {
     }
     await this.guard(() => this.signinStatus());
     await this.guard(() => this.receive());
+    await this.guard(() => this.taskCenter());
+    // 额外一次性奖励（翻倍/复活卡/膨胀/备份）
+    await this.guard(() => this.claimMultipleClouds());
+    await this.guard(() => this.claimRevivalReward());
+    await this.guard(() => this.claimTaskExpansion());
+    await this.guard(() => this.claimBackupReward());
   }
 }
 
