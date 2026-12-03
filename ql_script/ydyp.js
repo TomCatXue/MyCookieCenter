@@ -699,13 +699,16 @@ class YP {
       return;
     }
     await this.guard(() => this.signinStatus());
-    await this.guard(() => this.receive());
+    // 先做任务（产生任务奖励），再领云朵（领到任务奖励）
     await this.guard(() => this.taskCenter());
+    await this.guard(() => this.receive());
     // 额外一次性奖励（翻倍/复活卡/膨胀/备份）
     await this.guard(() => this.claimMultipleClouds());
     await this.guard(() => this.claimRevivalReward());
     await this.guard(() => this.claimTaskExpansion());
     await this.guard(() => this.claimBackupReward());
+    // 领完额外奖励后，可能又有新的待领取云朵，再补领一次
+    await this.guard(() => this.receive());
   }
 }
 
@@ -990,8 +993,44 @@ class Exchange {
   async queryReceivedPrizes() {
     const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/prizeApi/checkPrize/getUserPrizeLogPageV2`, { params: { currPage: 1, pageSize: 100 } });
     if (!data || data.code !== 0) return;
-    const pending = (data.result && data.result.result || []).filter(item => item.flag === 1);
-    if (pending.length) this.log(`• 待领取奖品: ${pending.map(item => item.prizeName).join('、')}`, { notify: true });
+    const list = (data.result && data.result.result) || [];
+    const pending = list.filter(item => item.flag === 1);
+    if (pending.length) {
+      this.log(`• 待领取奖品: ${pending.map(item => item.prizeName).join('、')}`, { notify: true });
+      // 逐个领取待领取奖品
+      for (const item of pending) {
+        await this.claimPrize(item);
+      }
+    }
+  }
+
+  // 领取单个奖品（acceptPrizeV2）
+  async claimPrize(item) {
+    const oid = item.oid || item.oId || item.orderId;
+    const type = Number(item.type || item.prizeType || 0);
+    if (!oid) {
+      this.log(`• 领取「${item.prizeName}」: 缺少订单ID，无法领取`, { notify: true });
+      return;
+    }
+    const body = { oid, app: 0, sendDefaultSms: true, source: 'cloudItem' };
+    // 特定类型需要 extInfo（1028 空间礼物 / 1029 需要短信）
+    if (type === 1028) {
+      body.extInfo = { busiSerial: item.busiSerial || item.extInfo?.busiSerial || '' };
+    } else if (type === 1029) {
+      body.extInfo = { smsSeq: item.smsSeq || '', orderId: item.orderId || oid };
+    }
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/prize/api/acceptPrizeV2`, {
+      method: 'POST',
+      data: body,
+      headers: { 'Content-Type': 'application/json', isDeviceId: 'true', showLoading: 'true' },
+      dev: Boolean(this.deviceToken),
+    });
+    if (data && data.code === 0) {
+      this.log(`• 领取「${item.prizeName}」: 成功`, { notify: true });
+    } else {
+      const msg = (data && (data.msg || data.message)) || '接口无响应';
+      this.log(`• 领取「${item.prizeName}」: 失败 (${msg})`, { notify: true });
+    }
   }
 
   async run() {

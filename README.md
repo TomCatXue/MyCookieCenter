@@ -60,8 +60,8 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 | 图标 | 任务 | 功能 | 变量 |
 | :-: | :--- | :--- | :---: |
 | <img src="icons/weread.png" height="16" /> | **微信读书** | 阅读领卡、翻牌与限免 | `WEREAD_AUTH` |
-| <img src="icons/10086.png" height="16" /> | **移动云盘签到** | 签到、云朵领取与 Token 自愈 | `YDYP_AUTH` |
-| <img src="icons/10086.png" height="16" /> | **移动云盘抢兑** | 0/10/16 点商品抢兑，抢兑前 1 分钟预热 | `YDYP_AUTH` |
+| <img src="icons/10086.png" height="16" /> | **移动云盘签到** | 签到、云朵、任务中心、翻倍/复活卡/膨胀/备份 | `YDYP_AUTH` + `YDYP_MODE=sign` |
+| <img src="icons/10086.png" height="16" /> | **移动云盘抢兑** | 0/10/16 点商品抢兑（预热+滑块），抢后自动领奖 | `YDYP_AUTH` + `YDYP_MODE=exchange` |
 | <img src="icons/189.png" height="16" /> | **中国电信** | 签到、抽奖与权益领取 | `dxlin` |
 | <img src="icons/189.png" height="16" /> | **电信秒杀** | 等级权益抢兑 | `dxlin` |
 | <img src="https://github.com/ChinaTelecomOperators/ChinaUnicom/releases/download/Prerelease-Alpha/icon.png" height="16" /> | **中国联通** | 签到、积分与权益 | `chinaUnicom_data` |
@@ -74,7 +74,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 >
 > - `dxlin` 格式：`手机号#服务密码#AndroidID[#SessionKey]`，多账号换行或 `&` 分隔；
 > - `WEREAD_AUTH`：微信读书抓包 JSON，含 `refreshToken` 永久脱机自愈；
-> - `YDYP_AUTH`：移动云盘多账号凭据 JSON，支持数组或换行分隔；抢兑需另配 `YDYP_EXCHANGE_PRIZES`；
+> - `YDYP_AUTH`：移动云盘多账号凭据，`@` 分隔 `手机号@Authorization@deviceToken@ua`，多账号 `&` 或换行分隔；缺字段用 `@@` 占位。`deviceToken`（App 抓 receiveV3 请求体 deviceId）与 `ua`（真机 UA）强烈建议填。抢兑需另配 `YDYP_EXCHANGE_PRIZES`；
 > - `MIGU_AUTH` 格式：`手机号@密码`，多账号换行或 `&` 分隔；默认全开（签到/社区/听歌/评论），仅彩铃设置默认关闭；
 > - `YYB_SERVER`：YYB-Go-Enhanced 取码服务，格式 `地址@账号ID`，每行一个账号；林里另需 `LINLI_STORE_ID`、`LINLI_ACTIVITY_ID`，详见 [ql_script/README.md](./ql_script/README.md)。
 

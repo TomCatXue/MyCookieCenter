@@ -33,6 +33,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 | [`linli.py`](./linli.py) | **林里** | `10 10 * * *`<br>(每天 10:10) | **微信小程序** | **`YYB_SERVER`**<br>+ `LINLI_STORE_ID`<br>+ `LINLI_ACTIVITY_ID` | YYB 取码 → 企迈静默登录 → 林里签到。门店和签到活动是企迈业务参数，取码不能替代；需从签到页请求中抓取一次。 |
 | [`bibisheng.py`](./bibisheng.py) | **笔笔省** | `30 7 * * *`<br>(每天 07:30) | **微信小程序** | **`YYB_SERVER`** | YYB 取码 → `jscode` 会话 → 天天领券列表 → 领取每日免费券。 |
 | [`miniso.py`](./miniso.py) | **名创优品** | `30 8 * * *`<br>(每天 08:30) | **微信小程序** | **`YYB_SERVER`** | YYB 取码 → AES 登录 → skey 缓存 → 每日签到与 mini 币差值。 |
+| [`ydyp.js`](./ydyp.js) | **移动云盘** | 见下方说明 | **中国移动** | **`YDYP_AUTH`**<br>+ `YDYP_MODE`<br>+ `YDYP_EXCHANGE_PRIZES` | 单脚本双模式：`sign` 签到+云朵+任务中心+翻倍/复活卡/膨胀/备份；`exchange` 0/10/16 点抢兑（前 1 分钟预热+滑块）。 |
 
 ---
 
@@ -50,6 +51,29 @@ MIGU_AUTH = 手机号@密码
 - 听歌按 MP3 实际时长真实计时上报，跑满约 30 分钟，建议青龙任务超时设为 3600 秒。
 - 可选手动关闭项：`migu_listen=false`、`migu_comment=false`；开启彩铃：`migu_ringtone=true`。
 - 依赖：`got`、`iconv-lite`、`tough-cookie`（青龙 Node 环境默认自带）。
+
+---
+
+## 📦 移动云盘配置
+
+单脚本 `ydyp.js`，用 `YDYP_MODE` 路由两种模式，配两个定时任务：
+
+| 模式 | Cron | 说明 |
+| :--- | :--- | :--- |
+| `YDYP_MODE=sign` | `0 8 * * *` | 签到 + 领云朵 + 任务中心 + 翻倍/复活卡/膨胀/备份 |
+| `YDYP_MODE=exchange` | `59 9,15,23 * * *` | 0/10/16 点抢兑（前 1 分钟预热 + 滑块） |
+
+账号凭据一个变量搞定，`@` 分隔（多账号 `&` 或换行分隔）：
+
+```text
+YDYP_AUTH = 手机号@Authorization@deviceToken@ua
+```
+
+- `Authorization`：App 请求头的 `Basic xxx` 值（约 30 天有效，脚本自动刷新）。
+- `deviceToken`：App 抓 `receiveV3` 请求体里的 `deviceId`（约 88 字符 base64，`B` 开头）；强烈建议填，否则签到/领豆/抢兑回 614 未知设备。
+- `ua`：真机 App 的完整 User-Agent（结尾含 `MCloudApp/版本`）；强烈建议填，否则 Node 默认 UA 易被风控。
+- 缺中间字段用连续 `@@` 占位；兼容 JSON 数组写法 `[{"phone":"...","Authorization":"...","deviceToken":"...","ua":"..."}]`。
+- 抢兑需另配 `YDYP_EXCHANGE_PRIZES`（商品 ID，英文逗号分隔，留空仅查询商品列表）。
 
 ---
 
