@@ -22,8 +22,8 @@ const MODE = resolveMode(ARGUMENT);
 
 // 接口 expireTime 实测返回 2592000 秒（30 天）；此处为解析失败时的兜底值
 const TOKEN_VALID_TIME = 30 * 24 * 3600 * 1000;
-const TOKEN_REFRESH_ADVANCE = 12 * 3600 * 1000;
-const MARKET_BASE_URL = 'https://m.mcloud.139.com';
+const TOKEN_REFRESH_ADVANCE = 5 * 24 * 3600 * 1000;
+const MARKET_BASE_URL = 'https://mrp.mcloud.139.com';
 const MARKET_SOURCE_ID = '1097';
 const CLIENT_VERSION = '13.0.0';
 const AUTH_SIGN_SECRET = 'sekaMdYYLIZfbCfm';
@@ -491,9 +491,12 @@ function appendParams(url, params) {
   return `${url}${url.indexOf('?') >= 0 ? '&' : '?'}${pairs.join('&')}`;
 }
 
-async function sendRequest({ url, headers = {}, cookies = {}, data = null, params = null, method = 'GET', retries = 3 }) {
+async function sendRequest({ url, headers = {}, cookies = {}, data = null, params = null, method = 'GET', retries = 3, ua = '' }) {
   const requestHeaders = {};
   for (const key in headers) requestHeaders[key] = headers[key];
+  if (ua && !requestHeaders['User-Agent'] && !requestHeaders['user-agent']) {
+    requestHeaders['User-Agent'] = ua;
+  }
 
   const cookiePairs = [];
   for (const key in cookies) {
@@ -609,7 +612,13 @@ function parseYdypAccounts(raw) {
           const Authorization = normalizeAuthorization(item.Authorization || item.token || '');
           const phone = normalizePhone(item.phone || item.account || extractPhoneFromAuthorization(Authorization));
           if (Authorization && phone) {
-            accounts.push({ Authorization, phone, deviceId: String(item.deviceId || '').trim() });
+            accounts.push({
+              Authorization,
+              phone,
+              deviceId: String(item.deviceId || '').trim(),
+              deviceToken: String(item.deviceToken || item.device_token || '').trim(),
+              ua: String(item.ua || item.userAgent || item.user_agent || '').trim(),
+            });
           }
         }
         continue;
@@ -623,7 +632,7 @@ function parseYdypAccounts(raw) {
     const Authorization = normalizeAuthorization(rawToken);
     const bareToken = rawToken.replace(/^Basic(%20|\s+)/i, '');
     const phone = separatorIndex >= 0 ? normalizePhone(entry.slice(0, separatorIndex)) : extractPhoneFromAuthorization(bareToken);
-    if (Authorization && phone) accounts.push({ Authorization, phone, deviceId: '' });
+    if (Authorization && phone) accounts.push({ Authorization, phone, deviceId: '', deviceToken: '', ua: '' });
   }
   return accounts;
 }
@@ -638,7 +647,13 @@ function parseStoredRecords(raw) {
       const Authorization = normalizeAuthorization(item.Authorization || item.token || '');
       const phone = normalizePhone(item.phone || item.account || extractPhoneFromAuthorization(Authorization));
       if (Authorization && phone) {
-        records.push({ Authorization, phone, deviceId: String(item.deviceId || '').trim() });
+        records.push({
+          Authorization,
+          phone,
+          deviceId: String(item.deviceId || '').trim(),
+          deviceToken: String(item.deviceToken || item.device_token || '').trim(),
+          ua: String(item.ua || item.userAgent || item.user_agent || '').trim(),
+        });
       }
     }
   } catch (error) {
@@ -650,8 +665,27 @@ function parseStoredRecords(raw) {
 function loadAccounts() {
   const stored = storeRead('ydyp_data');
   const records = stored ? parseStoredRecords(stored) : [];
-  if (records.length) return records;
-  return parseYdypAccounts(ARGUMENT.auth || '');
+  if (records.length) {
+    // 补全局 deviceToken/ua（由 cookie 脚本从 receiveV3 请求捕获）
+    const globalToken = storeRead('ydyp_device_token');
+    const globalUa = storeRead('ydyp_ua');
+    return records.map(r => ({
+      ...r,
+      deviceToken: r.deviceToken || globalToken,
+      ua: r.ua || globalUa,
+    }));
+  }
+  const manual = parseYdypAccounts(ARGUMENT.auth || '');
+  if (manual.length) {
+    const globalToken = storeRead('ydyp_device_token');
+    const globalUa = storeRead('ydyp_ua');
+    return manual.map(r => ({
+      ...r,
+      deviceToken: r.deviceToken || globalToken,
+      ua: r.ua || globalUa,
+    }));
+  }
+  return [];
 }
 
 function maskPhone(phone) {
@@ -678,6 +712,8 @@ class SignTask {
     this.result = 'failed';
     this.failed = false;
     this.cloudText = '';
+    this.deviceToken = String(user.deviceToken || '').trim();
+    this.ua = String(user.ua || '').trim();
     this.loadOrCreateMarketDeviceProfile(user.deviceId);
   }
 
@@ -779,8 +815,19 @@ class SignTask {
     };
   }
 
-  requestMarketJson(url, { params, data, method = 'GET', retries = 3, headers = {} } = {}) {
-    return requestJson({ url, params, data, method, retries, headers: this.buildMarketHeaders(headers), cookies: this.marketCookies });
+  requestMarketJson(url, { params, data, method = 'GET', retries = 3, headers = {}, dev = false } = {}) {
+    const extra = dev ? this.buildDevHeaders(headers) : this.buildMarketHeaders(headers);
+    return requestJson({ url, params, data, method, retries, headers: extra, cookies: this.marketCookies, ua: this.ua });
+  }
+
+  buildDevHeaders(extra = {}) {
+    const headers = { ...this.marketHeaders, ...extra };
+    if (this.deviceToken) {
+      delete headers.deviceId;
+      headers.isDeviceId = 'true';
+      headers['x-requested-with'] = 'com.chinamobile.mcloud';
+    }
+    return headers;
   }
 
   async prepareSigninCenterSession() {
@@ -871,10 +918,13 @@ class SignTask {
     const records = Array.isArray(result.receiveList) ? result.receiveList : [];
     let claimed = 0;
     for (const record of records) {
+      const receiveData = { client: 'app', cloudId: record.recordId, cloudType: record.cloudType || 0 };
+      receiveData.deviceId = this.deviceToken || this.marketDeviceId;
       const receive = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/receiveV3`, {
         method: 'POST',
-        data: { client: 'app', cloudId: record.recordId, cloudType: record.cloudType || 0, deviceId: this.marketDeviceId },
+        data: receiveData,
         headers: { 'Content-Type': 'application/json', showLoading: 'true' },
+        dev: Boolean(this.deviceToken),
       });
       if (receive && receive.code === 0) claimed += (receive.result && receive.result.receive) || record.cloudNum || 0;
       await sleep(300);
@@ -886,7 +936,89 @@ class SignTask {
     this.log(`• 云朵: 领取${claimed || 0}朵 / 当前${total}朵 / 待领取${pending}朵`);
   }
 
-  async run() {
+  // 任务中心：拉任务列表 + 自动完成 click 型任务
+  async taskList() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/task/taskListV3`, {
+      method: 'POST',
+      data: { marketname: 'sign_in_3', client: 1, clientVersion: CLIENT_VERSION },
+      headers: { 'Content-Type': 'application/json;charset=UTF-8' },
+    });
+    if (!data || data.code !== 0) return [];
+    return Array.isArray(data.result) ? data.result : [];
+  }
+
+  async clickTask(taskId, key = 'task') {
+    return this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/task/click`, { params: { key, id: taskId } });
+  }
+
+  async taskCenter() {
+    const tasks = await this.taskList();
+    if (!tasks.length) return;
+    let done = 0;
+    const manual = [];
+    for (const task of tasks) {
+      const id = task.id;
+      const name = String(task.name || '').replace(/<[^>]*>/g, '');
+      const state = task.state || '';
+      if (state === 'FINISH') continue;
+      const stepTypes = Array.isArray(task.stepTypeSet) ? task.stepTypeSet : [];
+      const canAuto = stepTypes.includes('click') || id === 106 || id === 434 || id === 585 || id === 319;
+      if (!canAuto) { manual.push(name); continue; }
+      if (id === 319) {
+        let ok = 0;
+        for (let i = 0; i < 3; i++) { const r = await this.clickTask(id, 'task'); if (r && r.code === 0) ok++; await sleep(200); }
+        if (ok) done++;
+        continue;
+      }
+      const r = await this.clickTask(id, 'task');
+      if (r && r.code === 0) done++;
+      else manual.push(name);
+      await sleep(300);
+    }
+    if (manual.length) this.log(`• 需手动任务(${manual.length}): ${manual.join('、')}`);
+    this.log(`• 任务中心: 自动完成 ${done} 个`);
+  }
+
+  // 额外一次性奖励（翻倍/复活卡/膨胀/备份）
+  async claimMultipleClouds() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/multiple`);
+    if (!data || data.code !== 0) return;
+    const count = Number((data.result || {}).cloudCount || 0);
+    if (count > 0) this.log(`• 签到翻倍: 可领 ${count} 云朵`);
+  }
+
+  async claimRevivalReward() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/receiveRevivalReward`, { method: 'POST', data: {}, retries: 2 });
+    if (!data || data.code !== 0) return;
+    const reward = Number((data.result || {}).rewardClouds || 0);
+    if (reward) this.log(`• 复活卡: 领取 ${reward} 云朵`);
+  }
+
+  async claimTaskExpansion() {
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/taskExpansion`);
+    if (!data || data.code !== 0) return;
+    const result = data.result || {};
+    const acceptDate = result.acceptDate;
+    if (result.preMonthBackup && !result.curMonthBackupTaskAccept && acceptDate) {
+      const r = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/receiveTaskExpansion`, { params: { acceptDate } });
+      if (r && r.code === 0) this.log(`• 膨胀云朵: 领取 ${(r.result || {}).cloudCount || ''} 云朵`);
+    }
+  }
+
+  async claimBackupReward() {
+    let info = await this.requestMarketJson(`${MARKET_BASE_URL}/market/backupgift/info`);
+    if (!info || info.code !== 0) info = await this.requestMarketJson('https://caiyun.feixin.10086.cn/market/backupgift/info');
+    if (!info || info.code !== 0) return;
+    const state = (info.result || {}).state;
+    if (state === 0) {
+      const r = await this.requestMarketJson(`${MARKET_BASE_URL}/market/backupgift/receive`);
+      if (r && r.code === 0) this.log(`• 连续备份奖励: 领取成功`);
+    } else if (state === -1) {
+      this.log('• 连续备份: 本月未备份，无奖励');
+    }
+  }
+
+  async run(taskCloud = true) {
     await this.guard(() => this.refreshAuthorizationToken());
     const logged = await this.guard(() => this.jwt());
     if (!logged) {
@@ -896,7 +1028,18 @@ class SignTask {
       return;
     }
     await this.guard(() => this.signinStatus());
-    await this.guard(() => this.receive());
+    if (taskCloud) {
+      // 先做任务产生奖励，再领云朵
+      await this.guard(() => this.taskCenter());
+      await this.guard(() => this.receive());
+      await this.guard(() => this.claimMultipleClouds());
+      await this.guard(() => this.claimRevivalReward());
+      await this.guard(() => this.claimTaskExpansion());
+      await this.guard(() => this.claimBackupReward());
+      await this.guard(() => this.receive());
+    } else {
+      await this.guard(() => this.receive());
+    }
   }
 
   notificationLine() {
@@ -943,9 +1086,10 @@ async function runSign(accounts) {
   let alreadyCount = 0;
   let failedCount = 0;
 
+  const taskCloud = String(ARGUMENT.taskCloud || '').toLowerCase() !== 'false';
   for (let index = 0; index < accounts.length; index++) {
     const task = new SignTask(accounts[index]);
-    await task.run();
+    await task.run(taskCloud);
     if (task.result === 'success') successCount++;
     else if (task.result === 'already') alreadyCount++;
     else failedCount++;
@@ -970,6 +1114,8 @@ class ExchangeTask {
     this.account = user.phone;
     this.encryptAccount = maskPhone(this.account);
     this.deviceId = globalDeviceId || user.deviceId || getStorageInfo(this.account).deviceId || generateDeviceId();
+    this.deviceToken = String(user.deviceToken || '').trim();
+    this.ua = String(user.ua || '').trim();
     this.marketCookies = {};
     this.marketHeaders = {};
     this.items = [];
@@ -1007,8 +1153,19 @@ class ExchangeTask {
     };
   }
 
-  requestMarketJson(url, { params, data, method = 'GET', retries = 3, headers = {} } = {}) {
-    return requestJson({ url, params, data, method, retries, headers: this.buildMarketHeaders(headers), cookies: this.marketCookies });
+  requestMarketJson(url, { params, data, method = 'GET', retries = 3, headers = {}, dev = false } = {}) {
+    const extra = dev ? this.buildDevHeaders(headers) : this.buildMarketHeaders(headers);
+    return requestJson({ url, params, data, method, retries, headers: extra, cookies: this.marketCookies, ua: this.ua });
+  }
+
+  buildDevHeaders(extra = {}) {
+    const headers = { ...this.marketHeaders, ...extra };
+    if (this.deviceToken) {
+      delete headers.deviceId;
+      headers.isDeviceId = 'true';
+      headers['x-requested-with'] = 'com.chinamobile.mcloud';
+    }
+    return headers;
   }
 
   async querySpecToken() {
@@ -1087,17 +1244,19 @@ class ExchangeTask {
       return false;
     }
     const offset = randomInteger(120, 360);
+    const exchangeData = {
+      prizeId: Number(prizeId),
+      client: 'app',
+      clientVersion: CLIENT_VERSION,
+      puzzleOffset: offset,
+      smsCode: '',
+    };
+    exchangeData.deviceId = this.deviceToken || this.deviceId;
     const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/signin/page/exchangeV3`, {
       method: 'POST',
-      data: {
-        prizeId: Number(prizeId),
-        client: 'app',
-        clientVersion: CLIENT_VERSION,
-        puzzleOffset: offset,
-        smsCode: '',
-        deviceId: this.deviceId,
-      },
+      data: exchangeData,
       headers: { 'Content-Type': 'application/json', isdeviceId: 'true' },
+      dev: Boolean(this.deviceToken),
     });
     if (data && data.code === 0) {
       this.log(`• 兑换: 成功 ${data.result.prizeName || prizeName}`);
@@ -1114,7 +1273,32 @@ class ExchangeTask {
     if (!data || data.code !== 0) return;
     const records = (data.result && data.result.result) || [];
     const pending = records.filter(item => item.flag === 1);
-    if (pending.length) this.log(`• 待领取奖品: ${pending.map(item => item.prizeName).join('、')}`);
+    if (pending.length) {
+      this.log(`• 待领取奖品: ${pending.map(item => item.prizeName).join('、')}`);
+      for (const item of pending) {
+        await this.claimPrize(item);
+      }
+    }
+  }
+
+  async claimPrize(item) {
+    const oid = item.oid || item.oId || item.orderId;
+    const type = Number(item.type || item.prizeType || 0);
+    if (!oid) {
+      this.log(`• 领取「${item.prizeName}」: 缺少订单ID，无法领取`);
+      return;
+    }
+    const body = { oid, app: 0, sendDefaultSms: true, source: 'cloudItem' };
+    if (type === 1028) body.extInfo = { busiSerial: item.busiSerial || '' };
+    else if (type === 1029) body.extInfo = { smsSeq: item.smsSeq || '', orderId: item.orderId || oid };
+    const data = await this.requestMarketJson(`${MARKET_BASE_URL}/ycloud/prize/api/acceptPrizeV2`, {
+      method: 'POST',
+      data: body,
+      headers: { 'Content-Type': 'application/json', isDeviceId: 'true', showLoading: 'true' },
+      dev: Boolean(this.deviceToken),
+    });
+    if (data && data.code === 0) this.log(`• 领取「${item.prizeName}」: 成功`);
+    else this.log(`• 领取「${item.prizeName}」: 失败 (${(data && (data.msg || data.message)) || '接口无响应'})`);
   }
 
   async run(prizeIds) {

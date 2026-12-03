@@ -1,25 +1,27 @@
 #!name = 移动云盘活动任务
-#!desc = 抓取 Authorization 后每日签到、云朵领取与商品抢兑自动执行；签到与抢兑均使用 Loon 原生脚本，无需青龙环境。
+#!desc = 自动捕获 Authorization/设备令牌/UA，签到+任务领云朵+商品抢兑；签到与抢兑均使用 Loon 原生脚本，无需青龙环境。
 #!author = TomCatXue
 #!homepage = https://github.com/TomCatXue/MyCookieCenter
 #!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png
 #!tag = 中国移动,移动云盘,签到,自动化
-#!source = 4b7af8ab035b1cc7d626332dd622a93729aea97df07fd17f3eb9736195b4a0b5, 52eaaab12ee2089362db84f163f58978bb031503863e01fe62e619b8b360cf6a
 #!type = normal
-#!version = 1.1.5
-#!date = 2026-11-21 14:40
+#!version = 1.2.0
+#!date = 2026-12-03 11:12
 
 [Argument]
-capture = switch,false,tag=Authorization捕获,desc=打开移动云盘App首页抓取Authorization，抓完建议关闭
-sign = switch,true,tag=每日签到,desc=每天08:05自动签到并领取云朵
-exchange = switch,true,tag=商品抢兑,desc=每天00:00/10:00/16:00补货后立即查询商品并按抢兑商品ID下单
-auth = input,"",tag=手动凭据(可选),desc=未抓取到ydyp_data时填写，格式：手机号@Authorization（单账号）
-prizes = input,"",tag=抢兑商品ID(可选),desc=英文逗号分隔的prizeId；留空仅查询商品与余量
+capture = switch,false,tag=凭据捕获,desc=打开移动云盘App首页自动捕获 Authorization/设备令牌/UA 并同步呆呆面板，抓完建议关闭
+sign = switch,true,tag=每日签到,desc=每天08:05自动签到
+taskCloud = switch,true,tag=任务领云朵,desc=自动完成任务中心任务并领取云朵（含翻倍/复活卡/膨胀/备份）
+exchange = switch,true,tag=商品抢兑,desc=按下方 cron 自动抢兑商品，抢兑成功后自动领奖
+exchangeCron = input,"59 9,15,23 * * *",tag=抢兑Cron,desc=抢兑定时表达式，默认 59 9,15,23 * * *（0/10/16 点前 1 分钟预热）
+auth = input,"",tag=手动凭据(可选),desc=未捕获到 ydyp_data 时填写，格式：手机号@Authorization
+prizes = input,"",tag=抢兑商品ID(可选),desc=英文逗号分隔的 prizeId；留空仅查询商品与余量
 
 [Script]
 request if ${url} ~= /^https?:\/\/user-njs\.yun\.139\.com\/user\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/yundisk.cookie.js?v=944eb970") with enable=${capture}, tag="移动云盘·凭据捕获", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
-cron "5 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/ydyp.loon.js?v=8a3a7613", "mode=sign&auth=${auth}") with enable=${sign}, timeout=180, tag="移动云盘·每日签到", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
-cron "59 9,15,23 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/ydyp.loon.js?v=8a3a7613", "mode=exchange&auth=${auth}&prizes=${prizes}") with enable=${exchange}, timeout=300, tag="移动云盘·商品抢兑", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
+request if ${url} ~= /^https?:\/\/mrp\.mcloud\.139\.com\/ycloud\/signin\/page\/receiveV3/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/yundisk.cookie.js?v=944eb970") with enable=${capture}, tag="移动云盘·设备令牌捕获", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png", requires_body=true
+cron "5 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/ydyp.loon.js?v=8a3a7613", "mode=sign&auth=${auth}&taskCloud=${taskCloud}") with enable=${sign}, timeout=180, tag="移动云盘·每日签到", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
+cron ${exchangeCron} then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/ydyp.loon.js?v=8a3a7613", "mode=exchange&auth=${auth}&prizes=${prizes}") with enable=${exchange}, timeout=300, tag="移动云盘·商品抢兑", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
 
 [MitM]
-hostname = user-njs.yun.139.com
+hostname = user-njs.yun.139.com, mrp.mcloud.139.com, m.mcloud.139.com
