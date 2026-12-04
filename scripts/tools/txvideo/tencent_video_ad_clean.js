@@ -1,8 +1,17 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-04.r18
+ * 版本: 2026-12-04.r19
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r19 (2026-12-04)：修复 Loon `bodyBytes: null` 时请求/响应脚本静默失效：
+ *   1. 新增 pickBytes(msg) 依次尝试 non-empty bodyBytes 与 body。之前写死
+ *      `bodyBytes !== undefined`，当 Loon 传入 `bodyBytes=null, body=Uint8Array`
+ *      时会取到 null，导致 onTrpcRequest（拦截个人中心广告、刷新底栏缓存）与
+ *      onTrpcResponse/onTabToggle 静默跳过。
+ *   2. 限制 getNaviPage 的 data_identifier 数字探测窗口为 key 后 4 字节，防止
+ *      data_identifier 为空字符串时越界覆写后续字段里的数字。
+ *   3. rdelivery / film.video.qq.com 在 $response.body 已是字符串时跳过无谓解压。
  *
  * r18 (2026-12-04)：修进 VIP 页闪退 + 真正只保留会员月历与会员故事：
  *   1. 移除 r15 vipCalendarFix 对 f1="calendar_date" 内部的删改（该逻辑会删空
@@ -98,7 +107,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-04.r18";
+const SCRIPT_VERSION = "2026-12-04.r19";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -291,6 +300,13 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       return u;
     }
     return null;
+  }
+  function pickBytes(msg) {
+    if (!msg) return null;
+    const a = toU8(msg.bodyBytes);
+    if (a && a.length) return a;
+    const b = toU8(msg.body);
+    return b && b.length ? b : null;
   }
   function toBuf(u) { return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
 
@@ -958,7 +974,8 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       if (kp >= 0) {
         const out = u8.slice();
         let p = kp + key.length;
-        while (p < out.length && (out[p] < 48 || out[p] > 57)) p++;
+        const scanEnd = Math.min(out.length, p + 4);
+        while (p < scanEnd && (out[p] < 48 || out[p] > 57)) p++;
         const s = p;
         while (p < out.length && out[p] >= 48 && out[p] <= 57) p++;
         if (p > s) {
@@ -1359,8 +1376,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     try {
       if (!isResp) {
         if (host === "i.video.qq.com" || host === "pre.video.qq.com") {
-          const raw = $request.bodyBytes !== undefined ? $request.bodyBytes : $request.body;
-          const b = toU8(raw);
+          const b = pickBytes($request);
           const r = b && b.length ? onTrpcRequest(b) : null;
           if (!r) { $done({}); return; }
           // 请求体被改写后必须同步 Content-Length。
@@ -1391,14 +1407,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done({});
         return;
       }
-      // 2026-12-04：优先取 bodyBytes。不同 Loon 版本对 body 的暴露形态不一致，
-      // 之前优先取 body 时若拿到字符串会经 toU8 返回 null → 响应侧静默不执行。
-      const raw = $response.bodyBytes !== undefined ? $response.bodyBytes : $response.body;
-      const b = toU8(raw);
+      const b = pickBytes($response);
       const inputGzip = isGzip(b);
       if (!b && host === "i.video.qq.com") {
         // 只在关键域打，避免刷屏。看到这条说明拿到了无法解析的 body 形态。
-        console.log("[txvideo] body unusable, type=" + Object.prototype.toString.call(raw));
+        console.log("[txvideo] body unusable, bb=" + Object.prototype.toString.call($response.bodyBytes) + " b=" + Object.prototype.toString.call($response.body));
       }
       if (host === "i.video.qq.com" || host === "pre.video.qq.com") {
         const r = b && b.length ? onTrpcResponse(b) : null;
@@ -1431,15 +1444,13 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         return;
       }
       if (host === "rdelivery.qq.com" && url.split("?")[0].endsWith("/v1/sdkconfig/get")) {
-        const plain = b ? (isGzip(b) ? gunzip(b) : b) : null;
-        const s = typeof $response.body === "string" ? $response.body : utf8Decode(plain);
+        const s = typeof $response.body === "string" ? $response.body : utf8Decode(b && inputGzip ? gunzip(b) : b);
         const o = /"tab_gray"\s*:\s*true/.test(s) ? s.replace(/("tab_gray"\s*:\s*)true/, "$1false") : null;
         $done(o ? textResult(o, $response.headers) : {});
         return;
       }
       if (host === "film.video.qq.com" && !/[?&](?:hidetitlebar=1|story_type=)/i.test(url)) {
-        const plain = b ? (isGzip(b) ? gunzip(b) : b) : null;
-        const html = typeof $response.body === "string" ? $response.body : utf8Decode(plain);
+        const html = typeof $response.body === "string" ? $response.body : utf8Decode(b && inputGzip ? gunzip(b) : b);
         if (html && /<\/head>/i.test(html) && !html.includes('id="txv-vip-clean"')) {
           const style = '<style id="txv-vip-clean">html,body,#app,main.main{height:0!important;min-height:0!important;max-height:0!important;padding:0!important;margin:0!important;overflow:hidden!important;background:transparent!important}main.main>*{display:none!important}</style>';
           $done(textResult(html.replace(/<\/head>/i, style + "</head>"), $response.headers));
