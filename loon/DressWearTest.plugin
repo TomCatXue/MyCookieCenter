@@ -1,0 +1,31 @@
+#!name = 腾讯视频 · 换肤白嫖测试
+#!desc = 手动触发一次，构造 WearSkus 请求穿指定装扮，看服务端放不放行。默认测付费装扮 pkg 1718；可在参数里改 pkg_id / sku_id。结果打进通知 + 日志。
+#!openUrl = https://apps.apple.com/app/id458318329
+#!author = TomCatXue
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/tencent_video.png
+#!system = iOS,iPadOS
+#!type = normal
+#!source = 9b63ff41c1898de5348a820565e2e3c61efa9a29099152c0891ed5c702e3b687
+#!version = 1.0.0
+#!date = 2026-12-04 15:47
+#!loon_version = 3.5.1(983)
+#!tag = 腾讯视频,装扮,换肤,测试
+
+# =================== 参数 ===================
+
+[Argument]
+pkg_id = input, "1718", tag = 装扮礼包ID, desc = 要试穿的 pkg_id（默认 1718 = 付费礼包）
+sku_id = input, "5394", tag = 皮肤SKU ID, desc = 要穿的 sku_id（默认 5394 = 个人中心皮肤）
+is_undress = switch, false, tag = 脱下模式, desc = 开 = 脱下该装扮，关 = 穿上
+
+# =================== 脚本规则 ===================
+
+[Script]
+# 手动触发：cron 配一个不会自动跑的时间，实际由你在 Loon 里手动点「运行」
+cron "0 0 1 1 *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/tenvideo/dress_wear_test.js?v=8a4154c2", {${pkg_id}, ${sku_id}, ${is_undress}}) with tag="腾讯视频换肤测试", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/tencent_video.png"
+
+# =================== MITM ===================
+
+[MitM]
+hostname = pbaccess.video.qq.com
