@@ -8,7 +8,7 @@
 #!type = normal
 #!source = 9b63ff41c1898de5348a820565e2e3c61efa9a29099152c0891ed5c702e3b687
 #!version = 1.0.0
-#!date = 2026-12-04 15:47
+#!date = 2026-12-04 15:59
 #!loon_version = 3.5.1(983)
 #!tag = 腾讯视频,装扮,换肤,测试
 
@@ -23,7 +23,7 @@ is_undress = switch, false, tag = 脱下模式, desc = 开 = 脱下该装扮，�
 
 [Script]
 # 手动触发：cron 配一个不会自动跑的时间，实际由你在 Loon 里手动点「运行」
-cron "0 0 1 1 *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/tenvideo/dress_wear_test.js?v=8a4154c2", {${pkg_id}, ${sku_id}, ${is_undress}}) with tag="腾讯视频换肤测试", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/tencent_video.png"
+cron "0 0 1 1 *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/tenvideo/dress_wear_test.js?v=92c66406", {${pkg_id}, ${sku_id}, ${is_undress}}) with tag="腾讯视频换肤测试", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/tencent_video.png"
 
 # =================== MITM ===================
 

@@ -49,10 +49,12 @@ const TEST = {
 };
 
 // ---------- 发请求 ----------
+// 注意：dressing_center 系列接口（SkinMall/WearSkus）走 trpc 但【不带 g_tk】，
+// 抓包实测 GetSellingSkinPackages 等兄弟接口的 URL 里没有 g_tk 参数。
+// 之前加了 g_tk 反而导致网关返回 10401。
 function wearSkus(cookie) {
     return new Promise((resolve) => {
-        const gtk = gtkOf(cookie);
-        const url = `https://pbaccess.video.qq.com/trpc.video_snsinfra.dressing_center.AppDressingCenter/WearSkus?g_tk=${gtk}&g_vstk=${gtk}&g_actk=5381`;
+        const url = `https://pbaccess.video.qq.com/trpc.video_snsinfra.dressing_center.AppDressingCenter/WearSkus`;
         const body = JSON.stringify(TEST);
 
         $.log(`[wear] URL = ${url}`);
