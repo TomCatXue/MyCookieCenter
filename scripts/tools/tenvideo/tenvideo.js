@@ -676,13 +676,13 @@ async function runGoldcoinActivity(act, cookie) {
     const activity = await goldcoinReq(GOLDCOIN_ACTIVITY, cookie, { request_id: String(Date.now()), activity_id: actId });
     const errCode = activity && (activity.err_code !== undefined ? activity.err_code : activity.ret);
     if (errCode !== 0) {
-        results.push({ ok: false, line: `❌ 金币·${actName}：查询活动失败 ${briefOf(activity)}` });
+        results.push({ kind: "fail", line: `❌ 金币·${actName}：查询活动失败 ${briefOf(activity)}` });
         return results;
     }
 
     const tasks = parseGoldcoinTasks(activity.data);
     if (!tasks.login && !tasks.lottery) {
-        results.push({ ok: false, line: `❌ 金币·${actName}：没有可自动的任务` });
+        results.push({ kind: "fail", line: `❌ 金币·${actName}：没有可自动的任务` });
         return results;
     }
 
@@ -699,14 +699,14 @@ async function runGoldcoinActivity(act, cookie) {
         const msg = (res && res.err_msg) || "";
         // status:2 = 已完成（本次或之前完成都算签到成功）
         if (code === 0 && prog && prog.status === 2) {
-            results.push({ ok: true, line: `✅ 金币·${actName}：每日登录签到成功` });
+            results.push({ kind: "login", line: `✅ 金币·${actName}：每日登录签到成功` });
         } else if (code === 0) {
-            results.push({ ok: true, line: `✨ 金币·${actName}：登录任务已执行` });
+            results.push({ kind: "login", line: `✨ 金币·${actName}：登录任务已执行` });
         } else if (/完成|已经|已签|已领/.test(msg)) {
             // 「任务已经完成」是幂等结果，说明今天登录任务早就做过了，不算失败
-            results.push({ ok: true, line: `✨ 金币·${actName}：登录任务已完成` });
+            results.push({ kind: "login", line: `✨ 金币·${actName}：登录任务已完成` });
         } else {
-            results.push({ ok: false, line: `❌ 金币·${actName}：登录任务失败 ${briefOf(res)}` });
+            results.push({ kind: "fail", line: `❌ 金币·${actName}：登录任务失败 ${briefOf(res)}` });
         }
     }
 
@@ -719,23 +719,23 @@ async function runGoldcoinActivity(act, cookie) {
         const preCode = pre && (pre.err_code !== undefined ? pre.err_code : pre.ret);
         const hasTimes = pre && pre.data && pre.data.user_has_lottery_times > 0;
         if (preCode !== 0) {
-            results.push({ ok: false, line: `❌ 金币·${actName}：抽奖预检失败 ${briefOf(pre)}` });
+            results.push({ kind: "fail", line: `❌ 金币·${actName}：抽奖预检失败 ${briefOf(pre)}` });
         } else if (!hasTimes) {
-            results.push({ ok: true, line: `🎲 金币·${actName}：今日已抽完` });
+            results.push({ kind: "normal", line: `🎲 金币·${actName}：今日已抽完` });
         } else {
             const lot = await goldcoinReq(GOLDCOIN_LOTTERY, cookie, { common_params: common });
             const lotCode = lot && (lot.err_code !== undefined ? lot.err_code : lot.ret);
             const lotMsg = (lot && lot.err_msg) || "";
             if (lotCode === 0 && lot.data && lot.data.lottery_result) {
                 const prize = (lot.data.prize_data && lot.data.prize_data.reward_name) || "奖品";
-                results.push({ ok: true, line: `🎉 金币·${actName}：抽中 ${prize}` });
+                results.push({ kind: "win", line: `🎉 金币·${actName}：抽中 ${prize}` });
             } else if (lotCode === 0) {
-                results.push({ ok: true, line: `🎲 金币·${actName}：抽奖完成` });
+                results.push({ kind: "normal", line: `🎲 金币·${actName}：抽奖完成` });
             } else if (/余额|不足|扣减|金币.*0|不够/.test(lotMsg)) {
                 // 免费次数用完，继续抽要扣付费金币但余额为 0 —— 属正常情况，不算失败
-                results.push({ ok: true, line: `🎲 金币·${actName}：免费次数用完（余额不足）` });
+                results.push({ kind: "normal", line: `🎲 金币·${actName}：免费次数用完（余额不足）` });
             } else {
-                results.push({ ok: false, line: `❌ 金币·${actName}：抽奖失败 ${briefOf(lot)}` });
+                results.push({ kind: "fail", line: `❌ 金币·${actName}：抽奖失败 ${briefOf(lot)}` });
             }
         }
     }
@@ -743,20 +743,39 @@ async function runGoldcoinActivity(act, cookie) {
     return results;
 }
 
-// 金币中心总入口：串行跑完三个活动，按结果汇总
+// 金币中心总入口：串行跑完三个活动，按结果聚合。
+// 目的：通知别刷屏。正常情况（登录完成/已抽完/余额不足）只给一行总结，
+//       只有真中奖或真失败才逐条列出。
 async function doGoldcoin(cookie) {
-    const done = [];
-    const fails = [];
+    const wins = [];  // 中奖行
+    const fails = []; // 真失败行
+    let ran = 0;      // 正常跑完的活动数
+    let done = 0;     // 登录签到成功的活动数
     for (const act of GOLDCOIN_ACTIVITIES) {
         const rs = await runGoldcoinActivity(act, cookie);
         for (const r of rs) {
-            if (r.ok) done.push(r.line);
-            else fails.push(r.line);
+            if (r.kind === "win") wins.push(r.line);
+            else if (r.kind === "fail") fails.push(r.line);
+            else if (r.kind === "login") done++;
+            else ran++;
         }
         // 每个活动之间加 1~2 秒，避免三个活动几乎同一时刻打接口
         await new Promise((r) => setTimeout(r, 1000 + Math.floor(Math.random() * 1000)));
     }
-    return { done, fails };
+
+    // 聚合结果：wins 和 fails 逐条展示，正常情况合成一行
+    const lines = [];
+    if (wins.length) lines.push(...wins);
+    if (fails.length) lines.push(...fails);
+    if (done || ran) {
+        // 有登录成功 or 抽奖跑完，才给总结行；全失败时不硬塞"已跑完"
+        const parts = [];
+        if (done) parts.push(`${done} 场签到`);
+        if (ran) parts.push(`${ran} 场抽奖`);
+        lines.push(`🎰 金币中心：${parts.join("、")}完成${wins.length ? "" : "，今日无中奖"}`);
+    }
+    if (!lines.length) lines.push("🎰 金币中心：今日无任务可执行");
+    return { lines, hasFail: fails.length > 0 };
 }
 
 // 续期是所有任务共享的第一步。
@@ -935,8 +954,13 @@ if (typeof $request !== "undefined" && !CHECKIN_RUN) {
 
         if (GOLDCOIN_ON) {
             const r = await doGoldcoin(cookie);
-            done.push(...r.done);
-            fails.push(...r.fails);
+            // 金币中心聚合后：有失败才进 fails，否则整段进 done
+            if (r.hasFail) {
+                fails.push(...r.lines.filter((l) => l.startsWith("❌")));
+                done.push(...r.lines.filter((l) => !l.startsWith("❌")));
+            } else {
+                done.push(...r.lines);
+            }
         }
 
         // 输出策略（按需求）：全部成功才合并成一条；有失败就单独发失败
