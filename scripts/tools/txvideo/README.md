@@ -10,7 +10,8 @@
 - **GDT 广告联盟与遥测**：`DOMAIN-SUFFIX,gdt.qq.com` 直拒；`p.l.qq.com`、`dp3.qq.com`、`otheve.beacon.qq.com` 直拒。
 - **前贴/广告服务器**：IPA 标记为 `prerollAdDomain` 的 `lives.l.qq.com` 与 `adServerDomain` 的 `news.l.qq.com` 直拒。
 - **去底栏与简洁模式**：`simple_mode_config` 启用 `tab_bar_cut_enable=1`，`tab_bar_cut_whitelist` 按开关动态计算（底栏 5 位：0=首页、1=短剧、2=VIP会员、3=好物、4=我的；QX 的 `0;2;4` 即隐藏 1/3）。同时保留 `GetTabListRsp` 的 key 字节匹配兜底，不重写剩余字段。
-- **VIP 会员底栏**：开启 `HideVipTab` 后将 `config.ab.qq.com/tab/GetTabToggle` 中 `tab_vip_toggle_enable_viptab_kmm_ios`（及 ipad/harmony/h5 变体）与 `enable_new_home_bottom_tab` 置 `0`，关闭 VIP 会员 tab；默认关闭该开关，保留 VIP 入口。
+- **VIP 会员底栏**：`config.ab.qq.com/tab/GetTabToggle` 中 `tab_vip_toggle_enable_viptab_kmm_ios`（及 ipad/harmony 变体）保持置 `0` 避免 KMM 原生 VIP 页闪退；开启 `HideVipTab` 后同时关闭 `enable_new_home_bottom_tab` 等入口开关与 `GetTabListRsp` VIP tab。
+- **VIP 会员页精简**：`getMVLPage`（`page_id=100140`）仅删除 `vip_coming_show`（「即将上映」），完整保留 `calendar_date`（会员月历）与 `story`（我的会员故事）；清理 `IDCardJ` 的「小助理」与「开JUMP卡去现场」按钮；拦截内嵌 WebView `film.video.qq.com/h5/exclusive-center/`，使其自适应收缩为 `0px`（不改动带 `hidetitlebar=1` / `story_type=` 的独立详情页），隐藏会员等级权益 / VIP 限时权益 / V力值与第三方福利模块。
 - **播放页 SVIP/特惠/升级按钮**：MITM `vip.video.qq.com`，将 `rpc/trpc.vip_ad_promotion.accessor.Accessor/Access`、`rpc/trpc.vip_price_group.svip_price_logic.SvipPriceLogic/GetSvipPrices`、`rpc/trpc.svip_proj.trpc_vip_update.GetVipUpdateInfos/GetVipUpdateInfos` 响应分别改写为空广告位、空价格表、空升级信息。
 - **预鉴权 VIP 推广按钮**：`VideoPreAuthService` 响应内 `PayBgGradientTitleBtn`（`开通SVIP` / `升级SVIP` 按钮，`ptag=ad.page.detail.vipbtn`）按 `right_top` / `right` 位置整体删除，保留 `PayText` 说明文字与重播/退出按钮。
 - **详情页 VIP 营销卡片**：`VideoDetailService` 响应内 `vip_bar_section` 区块（含 `VIPActivityEntry`）整体删除，移除视频下方随视频变化的 SVIP/营销条。
@@ -48,7 +49,7 @@ IPA 内 `com.tencent.kmm.tabbar.data.model.TabBarData` 的默认表已确认包�
    ```
 3. 插件 MITM 主机：
    ```text
-   i.video.qq.com, pre.video.qq.com, iacc.qq.com, config.ab.qq.com, tconfig.ab.qq.com, tab.video.qq.com, rdelivery.qq.com, vip.video.qq.com
+   i.video.qq.com, pre.video.qq.com, iacc.qq.com, config.ab.qq.com, tconfig.ab.qq.com, tab.video.qq.com, rdelivery.qq.com, vip.video.qq.com, film.video.qq.com
    ```
 4. 脚本地址指向：
    ```text
