@@ -696,11 +696,15 @@ async function runGoldcoinActivity(act, cookie) {
         const res = await goldcoinReq(GOLDCOIN_EXEC, cookie, body);
         const code = res && (res.err_code !== undefined ? res.err_code : res.ret);
         const prog = res && res.data && res.data.sub_task_progress;
+        const msg = (res && res.err_msg) || "";
         // status:2 = 已完成（本次或之前完成都算签到成功）
         if (code === 0 && prog && prog.status === 2) {
             results.push({ ok: true, line: `✅ 金币·${actName}：每日登录签到成功` });
         } else if (code === 0) {
             results.push({ ok: true, line: `✨ 金币·${actName}：登录任务已执行` });
+        } else if (/完成|已经|已签|已领/.test(msg)) {
+            // 「任务已经完成」是幂等结果，说明今天登录任务早就做过了，不算失败
+            results.push({ ok: true, line: `✨ 金币·${actName}：登录任务已完成` });
         } else {
             results.push({ ok: false, line: `❌ 金币·${actName}：登录任务失败 ${briefOf(res)}` });
         }
@@ -721,11 +725,15 @@ async function runGoldcoinActivity(act, cookie) {
         } else {
             const lot = await goldcoinReq(GOLDCOIN_LOTTERY, cookie, { common_params: common });
             const lotCode = lot && (lot.err_code !== undefined ? lot.err_code : lot.ret);
+            const lotMsg = (lot && lot.err_msg) || "";
             if (lotCode === 0 && lot.data && lot.data.lottery_result) {
                 const prize = (lot.data.prize_data && lot.data.prize_data.reward_name) || "奖品";
                 results.push({ ok: true, line: `🎉 金币·${actName}：抽中 ${prize}` });
             } else if (lotCode === 0) {
                 results.push({ ok: true, line: `🎲 金币·${actName}：抽奖完成` });
+            } else if (/余额|不足|扣减|金币.*0|不够/.test(lotMsg)) {
+                // 免费次数用完，继续抽要扣付费金币但余额为 0 —— 属正常情况，不算失败
+                results.push({ ok: true, line: `🎲 金币·${actName}：免费次数用完（余额不足）` });
             } else {
                 results.push({ ok: false, line: `❌ 金币·${actName}：抽奖失败 ${briefOf(lot)}` });
             }
@@ -843,7 +851,7 @@ function briefOf(o) {
     if (!o) return "无响应";
     const d = o.data || o;
     const parts = [];
-    const code = o.ret !== undefined ? o.ret : o.errcode;
+    const code = o.err_code !== undefined ? o.err_code : o.ret !== undefined ? o.ret : o.errcode;
     if (code !== undefined) parts.push("ret=" + code);
     if (o.err_msg) parts.push("err=" + String(o.err_msg).slice(0, 60));
     if (d && d.vusession) parts.push("vusession=***" + String(d.vusession).slice(-4));
