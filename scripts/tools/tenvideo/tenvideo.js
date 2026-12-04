@@ -50,6 +50,7 @@ const CAPTURE_ON = ARG.capture === undefined ? true : argOn(ARG.capture, "tenvid
 const CHECKIN_ON = ARG.checkin === undefined ? true : argOn(ARG.checkin, "tenvideo_checkin");
 const LOTTERY_ON = ARG.lottery === undefined ? true : argOn(ARG.lottery, "tenvideo_lottery");
 const COUPON_ON = ARG.coupon === undefined ? true : argOn(ARG.coupon, "tenvideo_coupon");
+const GOLDCOIN_ON = ARG.goldcoin === undefined ? true : argOn(ARG.goldcoin, "tenvideo_goldcoin");
 
 // 补签入口:请求 http://1.1.1.1/checkin/tenvideo 时现跑一次签到,跑完把本脚本的签到状态作为响应返回
 const CHECKIN_RUN = typeof $request !== "undefined" && /^http:\/\/1\.1\.1\.1\/checkin\//.test($request.url);
@@ -72,6 +73,7 @@ const K = {
     capVia: "tenvideo_cap_via", // 上次抓取来源(排障用)
     lotteryPool: "tenvideo_lottery_pool", // 上次抽中的奖池,下次优先试
     lotteryStatus: "tenvideo_lottery_status", // 最近一次抽奖结果
+    goldcoin: "tenvideo_goldcoin", // 金币中心已执行的任务(防重复执行)
 };
 
 // ---------- 接口 ----------
@@ -102,6 +104,63 @@ const COUPONS = [
 ];
 const ACT_UA =
     "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/537.51.1 (KHTML, like Gecko) Mobile/11A465 QQLiveBrowser/9.04.75 AppType/UN WebKitCore/WKWebView iOS cellPhone/iPhone 16e AppBuild/25247";
+
+// ---------- 金币任务中心 ----------
+// 走 pbaccess 的 growth_raptor 系列 trpc，鉴权靠 g_tk（用 cookie 里 vusession 算）
+// 三个活动各有：每日登录任务(可自动) + 激励视频广告任务(绑 SDK,做不了) + 抽奖任务(可自动)
+// 抓包实测（2026-12-04）：大转盘 12620 / 盲盒 12622 / 老虎机 12625
+const GOLDCOIN_PB = "https://pbaccess.video.qq.com";
+// 活动里所有任务(含登录/广告/抽奖)的结构 + 进度，抽奖资格从这里读
+const GOLDCOIN_ACTIVITY = "trpc.growth_raptor.generic_task.GenericTask/QueryActivityWeb";
+// 每日登录：执行一次即算签到完成（UserExec → status:2）
+const GOLDCOIN_EXEC = "trpc.growth_raptor.generic_task.GenericTask/UserExec";
+// 抽奖：预检资格 + 真正抽
+const GOLDCOIN_PRELOTTERY = "trpc.growth_raptor.lottery.Lottery/PreLotteryForWeb";
+const GOLDCOIN_LOTTERY = "trpc.growth_raptor.lottery.Lottery/LotteryForWeb";
+// 三个活动 id：大转盘 / 盲盒 / 老虎机
+const GOLDCOIN_ACTIVITIES = [
+    { id: "12620", name: "幸运大转盘" },
+    { id: "12622", name: "盲盒抽奖" },
+    { id: "12625", name: "老虎机抽奖" },
+];
+
+// g_tk 算法：QQ 空间那套 hash5381，用 vusession 算（已用抓包实测验证命中）
+function gtkOf(cookie) {
+    const skey = pick(cookie, "vusession").value || "";
+    let hash = 5381;
+    for (let i = 0; i < skey.length; i++) hash += (hash << 5) + skey.charCodeAt(i);
+    return hash & 0x7fffffff;
+}
+
+// 金币中心统一 POST。path 不带域名，cookie 里已有 vusession/vuid
+function goldcoinReq(path, cookie, body) {
+    return new Promise((resolve) => {
+        const gtk = gtkOf(cookie);
+        const url = `${GOLDCOIN_PB}/${path}?g_tk=${gtk}&g_vstk=${gtk}&g_actk=5381`;
+        $.post(
+            {
+                url,
+                headers: {
+                    Cookie: cookie,
+                    accept: "application/json, text/plain, */*",
+                    "accept-language": "zh-CN,zh;q=0.9",
+                    "content-type": "application/json",
+                    origin: "https://m.v.qq.com",
+                    referer: "https://m.v.qq.com/",
+                    "User-Agent": ACT_UA,
+                },
+                body: JSON.stringify(body || {}),
+            },
+            (err, resp, data) => {
+                if (err) {
+                    $.log(`[ERROR] 金币接口 ${path}: ${$.toStr(err)}`);
+                    return resolve(null);
+                }
+                resolve(typeof data === "string" ? safeJSON(data) : data);
+            }
+        );
+    });
+}
 
 $.messages = [];
 
@@ -579,6 +638,111 @@ async function doCoupons(cookie) {
     return { got: got.length, text: got.join("\n") };
 }
 
+// ============ 金币任务中心 ============
+// 从 QueryActivityWeb 返回的结构里摘出「每日登录」和「抽奖」任务 id。
+// 广告任务(sub_task_type 14) 绑客户端广告 SDK，纯 HTTP 做不了，直接跳过。
+function parseGoldcoinTasks(actData) {
+    const out = { login: null, lottery: null };
+    const tasks = (actData && actData.data) || [];
+    for (const t of tasks) {
+        const subs = t.sub_task_config || [];
+        for (const s of subs) {
+            // 每日登录：sub_task_type 18(签到) 或名字含「登录」
+            const isLogin = s.sub_task_type === "18" || /登录/.test(s.sub_task_name || "");
+            // 抽奖：sub_task_type 19 且带 lottery_task_id
+            const isLottery = s.sub_task_type === "19" && /lottery_task_id/.test(s.config_json || "");
+            if (isLogin && !out.login) out.login = { task_id: t.task_id, sub_task_id: s.sub_task_id };
+            if (isLottery && !out.lottery) out.lottery = { task_id: t.task_id, sub_task_id: s.sub_task_id };
+        }
+    }
+    return out;
+}
+
+// 执行一个活动：登录任务 + 抽奖任务。返回 [{ ok, line }]
+async function runGoldcoinActivity(act, cookie) {
+    const results = [];
+    const actId = act.id;
+    const actName = act.name;
+
+    // 1) 查活动任务结构 + 进度
+    const activity = await goldcoinReq(GOLDCOIN_ACTIVITY, cookie, { request_id: String(Date.now()), activity_id: actId });
+    const errCode = activity && (activity.err_code !== undefined ? activity.err_code : activity.ret);
+    if (errCode !== 0) {
+        results.push({ ok: false, line: `❌ 金币·${actName}：查询活动失败 ${briefOf(activity)}` });
+        return results;
+    }
+
+    const tasks = parseGoldcoinTasks(activity.data);
+    if (!tasks.login && !tasks.lottery) {
+        results.push({ ok: false, line: `❌ 金币·${actName}：没有可自动的任务` });
+        return results;
+    }
+
+    // 2) 每日登录任务（签到）
+    if (tasks.login) {
+        const { task_id, sub_task_id } = tasks.login;
+        const body = {
+            common_params: { request_id: String(Date.now()), activity_id: actId, task_id, sub_task_id },
+            task_params: { business_key: String(Date.now()), business_params: "" },
+        };
+        const res = await goldcoinReq(GOLDCOIN_EXEC, cookie, body);
+        const code = res && (res.err_code !== undefined ? res.err_code : res.ret);
+        const prog = res && res.data && res.data.sub_task_progress;
+        // status:2 = 已完成（本次或之前完成都算签到成功）
+        if (code === 0 && prog && prog.status === 2) {
+            results.push({ ok: true, line: `✅ 金币·${actName}：每日登录签到成功` });
+        } else if (code === 0) {
+            results.push({ ok: true, line: `✨ 金币·${actName}：登录任务已执行` });
+        } else {
+            results.push({ ok: false, line: `❌ 金币·${actName}：登录任务失败 ${briefOf(res)}` });
+        }
+    }
+
+    // 3) 抽奖任务
+    if (tasks.lottery) {
+        const { task_id, sub_task_id } = tasks.lottery;
+        const common = { request_id: String(Date.now()), activity_id: actId, task_id, sub_task_id };
+        // 预检：user_has_lottery_times > 0 才有资格抽
+        const pre = await goldcoinReq(GOLDCOIN_PRELOTTERY, cookie, { common_params: common });
+        const preCode = pre && (pre.err_code !== undefined ? pre.err_code : pre.ret);
+        const hasTimes = pre && pre.data && pre.data.user_has_lottery_times > 0;
+        if (preCode !== 0) {
+            results.push({ ok: false, line: `❌ 金币·${actName}：抽奖预检失败 ${briefOf(pre)}` });
+        } else if (!hasTimes) {
+            results.push({ ok: true, line: `🎲 金币·${actName}：今日已抽完` });
+        } else {
+            const lot = await goldcoinReq(GOLDCOIN_LOTTERY, cookie, { common_params: common });
+            const lotCode = lot && (lot.err_code !== undefined ? lot.err_code : lot.ret);
+            if (lotCode === 0 && lot.data && lot.data.lottery_result) {
+                const prize = (lot.data.prize_data && lot.data.prize_data.reward_name) || "奖品";
+                results.push({ ok: true, line: `🎉 金币·${actName}：抽中 ${prize}` });
+            } else if (lotCode === 0) {
+                results.push({ ok: true, line: `🎲 金币·${actName}：抽奖完成` });
+            } else {
+                results.push({ ok: false, line: `❌ 金币·${actName}：抽奖失败 ${briefOf(lot)}` });
+            }
+        }
+    }
+
+    return results;
+}
+
+// 金币中心总入口：串行跑完三个活动，按结果汇总
+async function doGoldcoin(cookie) {
+    const done = [];
+    const fails = [];
+    for (const act of GOLDCOIN_ACTIVITIES) {
+        const rs = await runGoldcoinActivity(act, cookie);
+        for (const r of rs) {
+            if (r.ok) done.push(r.line);
+            else fails.push(r.line);
+        }
+        // 每个活动之间加 1~2 秒，避免三个活动几乎同一时刻打接口
+        await new Promise((r) => setTimeout(r, 1000 + Math.floor(Math.random() * 1000)));
+    }
+    return { done, fails };
+}
+
 // 续期是所有任务共享的第一步。
 // 之前续期写在 checkin() 里，导致「只开抽奖/领券、关掉签到」时根本不刷新会话，
 // 活动域必然拿到一个过期的 vusession → 每次都报未登录。
@@ -703,8 +867,8 @@ if (typeof $request !== "undefined" && !CHECKIN_RUN) {
 } else {
     (async () => {
         // 所有开关都关掉：什么都不做，也不弹通知
-        if (!CHECKIN_ON && !LOTTERY_ON && !COUPON_ON) {
-            $.log("[全部] 签到/抽奖/领券开关都关闭，跳过");
+        if (!CHECKIN_ON && !LOTTERY_ON && !COUPON_ON && !GOLDCOIN_ON) {
+            $.log("[全部] 签到/抽奖/领券/金币开关都关闭，跳过");
             return;
         }
 
@@ -751,6 +915,12 @@ if (typeof $request !== "undefined" && !CHECKIN_RUN) {
             if (r.got) done.push(r.text);
             else if (r.authFail) fails.push(r.text);
             else done.push("🎫 领券：今日无券可领");
+        }
+
+        if (GOLDCOIN_ON) {
+            const r = await doGoldcoin(cookie);
+            done.push(...r.done);
+            fails.push(...r.fails);
         }
 
         // 输出策略（按需求）：全部成功才合并成一条；有失败就单独发失败
