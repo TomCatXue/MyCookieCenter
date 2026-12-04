@@ -111,7 +111,8 @@ const ACT_UA =
 // 抓包实测（2026-12-04）：大转盘 12620 / 盲盒 12622 / 老虎机 12625
 const GOLDCOIN_PB = "https://pbaccess.video.qq.com";
 // 活动里所有任务(含登录/广告/抽奖)的结构 + 进度，抽奖资格从这里读
-const GOLDCOIN_ACTIVITY = "trpc.growth_raptor.generic_task.GenericTask/QueryActivityWeb";
+// 注意：这是 fcgi 老接口（activity/access），不是 growth_raptor 的 trpc 方法
+const GOLDCOIN_ACTIVITY = "activity/access/QueryActivityWeb";
 // 每日登录：执行一次即算签到完成（UserExec → status:2）
 const GOLDCOIN_EXEC = "trpc.growth_raptor.generic_task.GenericTask/UserExec";
 // 抽奖：预检资格 + 真正抽
@@ -455,11 +456,18 @@ async function renewSession(cookie) {
 // 先吃 Set-Cookie,再用 body 覆盖 —— 顺序反了会被响应头里的旧值压回去
 function applyRenew(cookie, resp, newSess, newRefresh) {
     let out = mergeSetCookie(cookie, resp && resp.headers);
-    const sf = pick(out, "vusession").field;
-    if (sf && newSess) out = setCookieVal(out, sf, newSess);
+    // 同步更新所有 vusession 别名字段（v_vusession / vusession / vqq_vusession）。
+    // 原来只更新 pick 命中的第一个字段，续期后裸 vusession 还是旧值，
+    // g_tk 用它算就会和 v_vusession 对不上 → 金币接口报 10401。
+    if (newSess) {
+        for (const name of ALIAS.vusession) {
+            if (getCookieVal(out, name)) out = setCookieVal(out, name, newSess);
+        }
+    }
     if (newRefresh) {
-        const rf = pick(out, "refresh").field || "vqq_refresh_token";
-        out = setCookieVal(out, rf, newRefresh);
+        for (const name of ALIAS.refresh) {
+            if (getCookieVal(out, name)) out = setCookieVal(out, name, newRefresh);
+        }
     }
     return out;
 }
