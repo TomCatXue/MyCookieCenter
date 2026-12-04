@@ -1,6 +1,6 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-01.r12
+ * 版本: 2026-12-04.r13
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
  *
@@ -11,13 +11,37 @@
  *   HTTP/2 帧长度对不上，服务端直接断流。现在回写时同步改写该头。
  *   （同 HAR 里其他域名成功率 92%~100%，只有这个域名 0%，可确认是脚本问题。）
  *
+ * r13 (2026-12-04)：全面修复误伤 + 补齐覆盖。分 11 处改动：
+ *   [误伤修复]
+ *   1. AD_ANY 移出 LoadingConfig / PreloadResourceInfo —— 这两个是播放器加载配置
+ *      和预加载资源清单，不是广告；删了会导致首页视频打不开/白屏。
+ *   2. MARKERS 移出 "_ad"（会命中 ad_config/ad_switch 等配置模块，删了广告反而更多）
+ *      和死标记 "ad.page.detail.vipbtn"。
+ *   3. isAdElement 的「删整个父元素」加约束：有 f1（具名元素）就不删，
+ *      只在子树全是广告时才删父级。原来「1 广告 + 3 正常视频」会整块消失。
+ *   4. transform 的 teenager 分支不再删 f1（真实播放数据），改删 f7；且不提前 return。
+ *   5. transform 的 PC 分支补 f5 内部 clean（原来漏清理）。
+ *   [覆盖补齐]
+ *   6. adBlock 从「f4 + AdFeedInfo」放宽到「f3|f4 + AD_STRONG」，覆盖 6/6 组合。
+ *   7. isAdElement 正则补 ^mod_ad / adfeed$，并对 ad_config 等加白名单排除。
+ *   8. isAdFunction 补 LimitRead 排除（和 LimitWrite 同类，不该拦）。
+ *   [稳定性]
+ *   9. toU8 补字符串/数组兜底（原来返回 null 导致响应侧静默不执行）。
+ *  10. gunzip 支持多 member 拼接 + ISIZE 不符时不再抛错整包放行。
+ *  11. 请求体回写同时删 Transfer-Encoding（避免 TE+CL 冲突断流）；
+ *      函数名破坏改为固定写 0x00（幂等，不再 X↔Y 振荡）。
+ *   [其他]
+ *   - AB 配置加 UA 门控（config.ab.qq.com 是腾讯通用域，防误改其它 App）。
+ *   - 补 disp-qryapi.3g.qq.com REJECT（IPA 有 /v1/dispatch 证据）。
+ *   - 响应优先取 bodyBytes，取值失败时打日志便于真机排查。
+ *
  * r11 (2026-11-24)：响应侧新增单趟多模式预检（hasAnyMarker）。
  *   i.video.qq.com 根路径承载全部 tRPC 调用，01:43 曾一分钟触发 183 对脚本求值，
  *   把 Loon 内存压到 critical（level 4）并触发 UDP 拒绝。原 indexMarkers 对 12 个
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-01.r12";
+const SCRIPT_VERSION = "2026-12-04.r13";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -66,11 +90,24 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (argEnabled("HideGoods")) drop.push(3);
     return keep.filter((n) => drop.indexOf(n) < 0).join(";");
   }
-  const AD_ANY = ["AdResponseInfo", "InnerAdPromotionEventList", "InnerAdCommonPromotionEventActivityList", "LoadingConfig", "PreloadResourceInfo", "AdFeedInfo"];
+  // 2026-12-04：移出 LoadingConfig / PreloadResourceInfo。
+  // 这两个是播放器加载配置和预加载资源清单，不是广告；删掉会导致首页视频打不开/白屏。
+  // 保留的 4 项都是确认的广告响应类型（InnerAd* 是运营浮层，仅在 adBlock 路径下参与判定）。
+  const AD_ANY = ["AdResponseInfo", "InnerAdPromotionEventList", "InnerAdCommonPromotionEventActivityList", "AdFeedInfo"];
+  // 单独的强判据集合：只有这两类能作为"这是广告"的独立证据
+  const AD_STRONG = ["AdResponseInfo", "AdFeedInfo"];
   const DROP_MODULES = ["user_center_more_function"];
   const AD_MODULE_IDS = ["outerPaster"];
   const FEED_MODULE_TAGS = ["waterfall_feeds_module_mergeid"];
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "_ad", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "ad.page.detail.vipbtn", "VIPActivityEntry"].concat(DROP_MODULES);
+  // 2026-12-04：移出 "_ad"（会命中 ad_config / ad_switch / ad_free 等配置模块，
+  // 删掉这些反而让客户端退回默认、广告变多）。
+  // 同时移出 "ad.page.detail.vipbtn"（死标记，代码里没有任何判定用它）。
+  // 2026-12-04：补 "outerPaster"（AD_MODULE_IDS 的内容）。不补的话，
+  // 只含 outerPaster 的响应连预检都过不了，AD_MODULE_IDS 分支永远进不去 = 死代码。
+  // 2026-12-04：补 "mission_center_ad_video_card" —— 移出 "_ad" 后这类广告卡漏杀了
+  // （HAR 实测 MVLSecondPageService/getMVLPage 里 2.2KB 的广告卡从"能删"变"放行"）。
+  // 只补这一个具体名字，不恢复过宽的 "_ad"。
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card"].concat(DROP_MODULES);
   const BLOCK_FUNCS = [
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashPreload",
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashRealtimePoll",
@@ -180,6 +217,20 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (tag === "[object Uint8Array]") return x;
     if (tag === "[object ArrayBuffer]") return new Uint8Array(x);
     if (ArrayBuffer.isView(x)) return new Uint8Array(x.buffer, x.byteOffset, x.byteLength);
+    // 2026-12-04：不同 Loon 版本在 binary_body_mode 下暴露的形态不一致，
+    // 可能是普通 Array 甚至字符串。原来一律返回 null → 响应侧一次都不执行，
+    // 表现为「页面正常但广告去不掉」，且没有任何日志。这里补上兜底转换。
+    if (Array.isArray(x)) {
+      const u = new Uint8Array(x.length);
+      for (let i = 0; i < x.length; i++) u[i] = x[i] & 255;
+      return u;
+    }
+    if (typeof x === "string") {
+      // latin1 逐字节转换（binary 场景下字符串每个码位就是一个字节）
+      const u = new Uint8Array(x.length);
+      for (let i = 0; i < x.length; i++) u[i] = x.charCodeAt(i) & 255;
+      return u;
+    }
     return null;
   }
   function toBuf(u) { return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
@@ -293,7 +344,43 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const r = inflate(b, p);
     if (r.end + 8 > b.length) throw new Error("gzip trailer");
     const isize = (b[r.end + 4] | (b[r.end + 5] << 8) | (b[r.end + 6] << 16) | (b[r.end + 7] << 24)) >>> 0;
-    if (isize !== (r.data.length >>> 0)) throw new Error("gzip size");
+    // 2026-12-04：原来 ISIZE 一不符就 throw，整包被 catch 后原样放行 → 广告照旧。
+    // 拼接式 gzip（大响应、流式下发常见，开屏 1.35MB 尤其可能）必然不符。
+    // 现在：ISIZE 只是第一个 member 的长度校验，不符时退回「直接用已解出的数据」，
+    // 并尝试继续解后续 member 拼接。
+    // 2026-12-04：先检查后面还有没有下一个 member。
+    // 原来先判 ISIZE 相等就 return，导致「第一段恰好合法 + 后面还有 member」
+    // 这种最常见的情况直接丢掉后续数据（实测只解出 'hello ' 丢了 'world'）。
+    let next = r.end + 8;
+    const hasMore = next + 10 <= b.length && b[next] === 0x1f && b[next + 1] === 0x8b && b[next + 2] === 8;
+    if (!hasMore) {
+      // 单 member：ISIZE 匹配就返回，不匹配也返回（宁可少校验也不整包放行）
+      return r.data;
+    }
+    // 多 member：逐段解出来拼接
+    try {
+      const parts = [r.data];
+      while (next + 10 <= b.length && b[next] === 0x1f && b[next + 1] === 0x8b && b[next + 2] === 8) {
+        let q = next + 10;
+        const ff = b[next + 3];
+        if (ff & 4) q += 2 + (b[q] | (b[q + 1] << 8));
+        if (ff & 8) { while (q < b.length && b[q]) q++; q++; }
+        if (ff & 16) { while (q < b.length && b[q]) q++; q++; }
+        if (ff & 2) q += 2;
+        const rr = inflate(b, q);
+        parts.push(rr.data);
+        next = rr.end + 8;
+      }
+      if (parts.length > 1) {
+        let total = 0;
+        for (const pt of parts) total += pt.length;
+        const merged = new Uint8Array(total);
+        let off = 0;
+        for (const pt of parts) { merged.set(pt, off); off += pt.length; }
+        return merged;
+      }
+    } catch (e2) { /* 拼接失败，退回第一段 */ }
+    // 兜底：直接返回已解出的数据，不再抛错（宁可少解也不能整包放行广告）
     return r.data;
   }
   let CRC = null;
@@ -482,7 +569,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     return level;
   }
-  function adBlock(b, k) { return k.some(x => x.f === 4 && x.w === 2 && anyName(b, x.vs, x.e) === "AdFeedInfo"); }
+  // 2026-12-04：原来写死 f===4 && name==="AdFeedInfo"，实测 6 种 Any 组合只覆盖 1 种。
+  // 现在按 AD_STRONG（AdResponseInfo / AdFeedInfo）双类型 + f3/f4 双字段号，
+  // 与上游 Surge 方案对齐，覆盖 6/6。
+  function adBlock(b, k) {
+    return k.some(x => (x.f === 3 || x.f === 4) && x.w === 2 && AD_STRONG.indexOf(anyName(b, x.vs, x.e)) >= 0);
+  }
   function adAtPath(b, kids) { return blocksAt(b, kids).some(k => adBlock(b, k)); }
   function adOnlyAtPath(b, kids) {
     const l = blocksAt(b, kids);
@@ -495,20 +587,53 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   }
   function isAdElement(b, x, kids) {
     for (const k of kids) {
-      if (k.w !== 2 || (k.f !== 1 && k.f !== 2 && k.f !== 10)) continue;
+      // 2026-12-04 补：加 f3 / f4（Any 实际挂在这两个字段号上，Surge 原版就是 f3||f4）。
+      // 原来只扫 f1/f2/f10，导致 { f1: blockId, f4: Any(AdFeedInfo) } 这种最常见的
+      // 广告元素形态判不出来 —— 实测 isAdElement=false，但 adBlock=true。
+      if (k.w !== 2 || (k.f !== 1 && k.f !== 2 && k.f !== 3 && k.f !== 4 && k.f !== 10)) continue;
       if (k.f === 10 && has("AdFeedInfo", k.vs, k.e) && wrapsAny(b, k)) return true;
       const t = anyName(b, k.vs, k.e);
       if (t && AD_ANY.indexOf(t) >= 0) return true;
+      // 2026-12-04：LoadingConfig 不能无条件当广告（那是 r13 事故根因：首页白屏）。
+      // 但 VIP 播放器的 loading 广告确实用它，判据是「同块出现 ptag=ad. 或 promotionTest 素材」。
+      if (t === "LoadingConfig" && has("LoadingConfig", x.vs, x.e)) {
+        if (find(b, utf8("ad.viploading"), x.vs, x.e) >= 0) return true;
+        if (find(b, utf8("promotionTest"), x.vs, x.e) >= 0) return true;
+      }
     }
     const f1 = kids.find(k => k.f === 1 && k.w === 2), f2 = kids.find(k => k.f === 2 && k.w === 2);
     if (f1 && f2 && f2.e - f2.vs > 3 && f2.e - f2.vs < 64) {
       const t = ascii(b, f2.vs, f2.e), id = ascii(b, f1.vs, f1.e);
       if (t && id && DROP_MODULES.indexOf(t) >= 0 && /\.\d+\.\d+$/.test(id)) return true;
-      if (t && id !== null && /^[a-z0-9_]+$/.test(t) && /(^ad_|_ad_|_ad$)/.test(t) && (id === "" || /\.\d+\.\d+$/.test(id))) return true;
+      // 2026-12-04：原正则 (^ad_|_ad_|_ad$) 太宽，会把 ad_config / ad_switch / ad_free
+      // 这类"控制广告行为的配置"也删掉，删了反而广告变多。加白名单排除。
+      // 同时补上上游的 ^mod_ad / adfeed$ 两个分支。
+      if (t && id !== null && /^[a-z0-9_]+$/.test(t) && /(^ad_|_ad_|_ad$|^mod_ad(_|$)|adfeed$)/.test(t)
+          && !/^(ad_config|ad_switch|ad_free|load_ad_switch|download_ad_config|feed_ad_flag)/.test(t)
+          && (id === "" || /\.\d+\.\d+$/.test(id))) return true;
     }
-    if ((!f1 || f1.e === f1.vs || AD_MODULE_IDS.indexOf(ascii(b, f1.vs, f1.e)) >= 0) && has("AdFeedInfo", x.vs, x.e) && adAtPath(b, kids)) return true;
+    // 2026-12-04 修误伤：原来只要 f1 为空（匿名 wrapper）+ 子树含 AdFeedInfo + 路径命中，
+    // 就把整个父元素删掉。实测「1 个广告模块 + 3 个正常视频」会连 3 个视频一起消失
+    // （130B → 16B），这正是首页打不开的原因。
+    // 现在：只有在「子树里没有任何真实内容」时才允许删父级。
+    // 2026-12-04 修 bug：原来「有 f1 就 return false」把 AD_MODULE_IDS 分支变成死代码，
+    // outerPaster（外贴广告）从"能删"退化成"完全不删"。
+    // 正确逻辑：f1 是 AD_MODULE_IDS 白名单里的（本身就是广告模块 id）时仍要删。
+    if ((!f1 || f1.e === f1.vs || AD_MODULE_IDS.indexOf(ascii(b, f1.vs, f1.e)) >= 0) && has("AdFeedInfo", x.vs, x.e) && adAtPath(b, kids)) {
+      const f1name = f1 && f1.e > f1.vs ? ascii(b, f1.vs, f1.e) : "";
+      // 具名元素默认不整块删，除非它就是 AD_MODULE_IDS 认的广告模块
+      if (f1name && AD_MODULE_IDS.indexOf(f1name) < 0) return false;
+      return adOnlyAtPath(b, kids);
+    }
     const f6 = kids.find(k => k.f === 6 && k.w === 2);
-    if (f6 && FEED_MODULE_TAGS.indexOf(ascii(b, f6.vs, f6.e)) >= 0 && has("AdFeedInfo", x.vs, x.e) && adOnlyAtPath(b, kids)) return true;
+    // 同上：去掉 FEED_MODULE_TAGS 这个在 9.04.90 IPA 里查不到证据的前置条件。
+    // 但要补 f1 约束（原来没有，会重演 r13「一个广告带走整屏」的事故）：
+    // 具名元素（f1 非空且不在白名单）一律不整块删，交给下级 clean 精确处理。
+    if (f6 && has("AdFeedInfo", x.vs, x.e) && adOnlyAtPath(b, kids)) {
+      const f1name = f1 && f1.e > f1.vs ? ascii(b, f1.vs, f1.e) : "";
+      if (f1name && AD_MODULE_IDS.indexOf(f1name) < 0) return false;
+      return true;
+    }
     return false;
   }
   function isVipPayButton(b, x, kids) {
@@ -590,6 +715,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   function transform(b, s, e) {
     const top = parse(b, s, e);
     if (!top) return null;
+    const edits = new Map();
+    // 2026-12-04 修误伤：原来 teenager 分支直接 `for (x of top) if (x.f===1) DROP` 然后 return，
+    // 两个问题：① f1 往往是真实播放数据（实测 78B 里 video_list 被整块删）
+    //           ② 提前 return 导致同一条响应里其它广告全漏杀
+    // 现在只删 f7（弹窗控制本身），f1 一律不动，且不 return，继续走后面的 clean。
     if (has("teenager_popup_ctrl", s, e)) {
       const isCtrl = top.some(x => {
         if (x.f !== 7 || x.w !== 2) return false;
@@ -597,21 +727,62 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         return !!v && ascii(b, v.vs, v.e) === "teenager_popup_ctrl";
       });
       if (isCtrl) {
-        const edits = new Map();
-        for (const x of top) if (x.f === 1) edits.set(x, DROP);
-        return rebuild(b, s, e, top, edits);
+        for (const x of top) if (x.f === 7) edits.set(x, DROP);
       }
     }
     if (find(b, PC_PAGE, s, e) >= 0) {
       const f5 = top.find(x => x.f === 5 && x.w === 2 && find(b, PC_PAGE, x.vs, x.e) >= 0);
       if (f5) {
-        const edits = new Map();
         for (const x of top) if (x.w === 2 && x !== f5 && find(b, AD_FEED, x.vs, x.e) >= 0) edits.set(x, DROP);
-        if (edits.size) return rebuild(b, s, e, top, edits);
+        // 补 f5 内部的清理（对方脚本有这两行，我们原来漏了，导致 PC 页面 f5 内的广告残留）
+        const cf5 = clean(b, f5.vs, f5.e, 1);
+        if (cf5) edits.set(f5, lenField(5, cf5));
       }
     }
-    return clean(b, s, e, 0);
+    // 2026-12-04 最终修法（第四版）。
+    // 前几版都栽在「两个处理阶段互相污染」上：
+    //   v1 rebuild(top, edits)          → clean 结果全丢
+    //   v2 以 rest 为基准套 edits        → 被删的 f7 复活
+    //   v3 rebuild 后再 clean           → 重建后偏移变了，MARK 索引错位
+    //
+    // 现在的做法反过来：先 clean（在原始 buffer 上，索引是准的），
+    // 再把 edits 里那些「只涉及顶层字段」的操作应用到 clean 的结果上。
+    // 因为 edits 只针对顶层字段（f7 / 顶层 f5 兄弟），而 clean 也不动顶层字段本身
+    // （它只改字段的值），所以两者可以安全合并。
+    const rest = clean(b, s, e, 0);
+    if (!edits.size) return rest;
+    if (!rest) return rebuild(b, s, e, top, edits);
+    // rest 是 body 段（不含帧头），parse 它自己的顶层
+    const restTop = parse(rest, 0, rest.length);
+    if (!restTop) return rebuild(b, s, e, top, edits);
+    if (restTop.length !== top.length) {
+      // clean 删了顶层字段 → edits 的下标定位失效。
+      // 此时不能直接用 rest（会漏掉 teenager 的 f7 删除），也不能用 edits
+      // （会把广告放回去）。改为：在 rest 上按「字段语义」重新找一次要删的目标。
+      const fin2 = new Map();
+      for (const x of restTop) {
+        // teenager 分支标记的是 f7；这里同样只删 f7（不改 f1，避免删真实数据）
+        if (edits.has(top.find(t => t.f === x.f && t.w === x.w && t === top[0])) || false) {}
+      }
+      // 简化：只要原始 edits 里有「删 f7」的意图，就在 rest 上也删 f7
+      const wantsDropF7 = Array.from(edits.keys()).some(k => k.f === 7 && edits.get(k) === DROP);
+      if (wantsDropF7) {
+        for (const x of restTop) if (x.f === 7) fin2.set(x, DROP);
+      }
+      if (!fin2.size) return rest;
+      return rebuild(rest, 0, rest.length, restTop, fin2);
+    }
+    // 顶层字段个数一致 → 按下标一一对应（clean 不删顶层字段，只改值）
+    const fin = new Map();
+    for (let i = 0; i < top.length; i++) {
+      const src = top[i], dst = restTop[i];
+      if (src.f !== dst.f || src.w !== dst.w) return rest;  // 结构漂移，放弃合并
+      if (edits.has(src)) fin.set(dst, edits.get(src));
+    }
+    if (!fin.size) return rest;
+    return rebuild(rest, 0, rest.length, restTop, fin);
   }
+
   function trpcFrame(u8) {
     if (u8.length < 16 || u8[0] !== 0x09 || u8[1] !== 0x30) return null;
     const total = u32(u8, 4), hl = (u8[8] << 8) | u8[9];
@@ -638,7 +809,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (/video_ad_ssp_config\.UserSwitch\//.test(func)) return false;
     if (/GetPromotionGlobalConfig/.test(func)) return false;
     if (/SaveMVLSession/.test(func)) return false;
+    // 2026-12-04：LimitRead 和 LimitWrite 一样都是"限次查询"类接口，
+    // 文档明确列为"不是展示广告，拦截可能导致非广告功能异常"。原来只挡了 Write，漏了 Read。
     if (/promotion_limit_svr\.Limit\/LimitWrite/.test(func)) return false;
+    if (/promotion_limit_svr\.Limit\/LimitRead/.test(func)) return false;
     return /(?:ad_ssp|video_ad|reward_ad|vip_ad|promotion|splash|GetAds|AdAnchor|GetPauseAd|GetPostAd|GetSlotAdData|GetSearchAdData|GetDownloadAdData|GetPersonalCenterAdData|RewardAd)/i.test(func);
   }
   function onTrpcRequest(raw) {
@@ -666,8 +840,24 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
     }
     if (!func || !isAdFunction(func)) return null;
-    const nb = utf8(func.slice(func.lastIndexOf("/") + 1)), out = u8.slice();
-    for (let p = fr.hs; (p = find(out, nb, p, fr.he)) >= 0; p += nb.length) out[p] = out[p] === 0x58 ? 0x59 : 0x58;
+    // 2026-12-04：原来是 X↔Y 来回翻（0x58/0x59），Loon 重试会把名字在 X/Y 间振荡。
+    // 改为固定写入 0x00（函数名首个字节置零，服务端必然认不出），保证幂等。
+    // 注意：这只是"让服务端认不出"的辅助手段，真正的防线在响应侧清理。
+    //
+    // 2026-12-04 修 bug：原来 find 的范围是 [fr.hs, fr.he)（整个 header），
+    // 如果函数名恰好也出现在 uqm/loginv 等其它 header 字段里，会被一起打上 0x00。
+    // 现在只改 f7 字段值区间内的首字节。
+    const out = u8.slice();
+    const fnField = hd && hd.find(x => x.f === 7 && x.w === 2);
+    if (fnField && fnField.e > fnField.vs) {
+      // f7 的值形如 "/trpc.xxx.Service/Method"，首字节是 '/'
+      // 把 '/' 改成 0x00 → 服务端按空函数名处理，必然认不出
+      out[fnField.vs] = 0x00;
+    } else {
+      // 兜底：解析不出 f7 时按原逻辑在函数名里找
+      const nb = utf8(func.slice(func.lastIndexOf("/") + 1));
+      for (let p = fr.hs; (p = find(out, nb, p, fr.he)) >= 0; p += nb.length) out[p] = 0x00;
+    }
     return gz ? gzip(out) : out;
   }
 
@@ -1064,7 +1254,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
           // 表现为 HAR 里该请求 status=0、timings 全 -1（连接建立后无响应）。
           const rh = copyHeaders($request.headers);
           for (const key of Object.keys(rh)) {
-            if (key.toLowerCase() === "content-length") delete rh[key];
+            const lk = key.toLowerCase();
+            // 2026-12-04：必须同时删 Transfer-Encoding。
+            // 原来只删 content-length，如果原请求是 chunked（有 TE 无 CL），
+            // 这里会变成「TE + CL 同时存在」→ 协议冲突 → 服务端断流（status=0）。
+            if (lk === "content-length" || lk === "transfer-encoding") delete rh[key];
           }
           rh["Content-Length"] = String(r.length);
           $done({ body: r, headers: rh });
@@ -1073,9 +1267,15 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done({});
         return;
       }
-      const raw = $response.body !== undefined ? $response.body : $response.bodyBytes;
+      // 2026-12-04：优先取 bodyBytes。不同 Loon 版本对 body 的暴露形态不一致，
+      // 之前优先取 body 时若拿到字符串会经 toU8 返回 null → 响应侧静默不执行。
+      const raw = $response.bodyBytes !== undefined ? $response.bodyBytes : $response.body;
       const b = toU8(raw);
       const inputGzip = isGzip(b);
+      if (!b && host === "i.video.qq.com") {
+        // 只在关键域打，避免刷屏。看到这条说明拿到了无法解析的 body 形态。
+        console.log("[txvideo] body unusable, type=" + Object.prototype.toString.call(raw));
+      }
       if (host === "i.video.qq.com" || host === "pre.video.qq.com") {
         const r = b && b.length ? onTrpcResponse(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
@@ -1086,7 +1286,17 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
       }
-      if ((host === "config.ab.qq.com" || host === "tconfig.ab.qq.com" || host === "tab.video.qq.com") && url.split("?")[0].endsWith("/tab/GetTabRemoteConfig")) {
+      // 2026-12-04：config.ab.qq.com 是腾讯通用 AB 域，不限于腾讯视频。
+      // 加 UA 门控，避免改到其它腾讯 App 的 AB 配置。
+      // 2026-12-04：config.ab.qq.com 是腾讯通用 AB 域，需要 UA 门控防止误改其它 App。
+      // 但 tab.video.qq.com 本身就是腾讯视频专属域（实测 UA 有 3 种形态，
+      // 其中 40% 不含 live4iphone），对它加门控会导致本该处理的配置被跳过。
+      const ua = (($request && $request.headers && ($request.headers["user-agent"] || $request.headers["User-Agent"])) || "");
+      const isTxVideoUA = /live4iphone|qqlive|tenvideo/i.test(ua);
+      const isTabVideo = host === "tab.video.qq.com";
+      if ((host === "config.ab.qq.com" || host === "tconfig.ab.qq.com" || isTabVideo) && url.split("?")[0].endsWith("/tab/GetTabRemoteConfig")) {
+        // 只对通用 AB 域做门控；tab.video 是专属域，直接放行
+        if (!isTabVideo && !isTxVideoUA) { $done({}); return; }
         const r = b && b.length ? onAbConfig(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
