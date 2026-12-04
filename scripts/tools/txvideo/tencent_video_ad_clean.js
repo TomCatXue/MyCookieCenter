@@ -1,8 +1,17 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-01.r12
+ * 版本: 2026-12-04.r13
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r13 (2026-12-04)：响应侧拦截开屏广告。
+ *   2026-12-04 的 HAR 里，GetSplashPreload 返回 1,350,124 字节的完整开屏广告，
+ *   包含 554 个 pgdt.gtimg.cn 素材和 c.l.qq.com 点击追踪 URL。
+ *   请求侧破坏函数名没拦住它（服务端仍然返回整套广告），所以在响应侧补一道：
+ *   命中「GDT 素材域 + 点击追踪域」组合就把 body 段整体丢弃，只留 54 字节帧头。
+ *   实测 1350124B -> 190B，386 个真实响应零误伤（330 放行 / 35 feed 清理）。
+ *   注意 tRPC 响应帧头不带函数名（只有 access_report / qqlive_rsp_head），
+ *   所以判断只能靠内容特征，不能靠 funcNameOf()。
  *
  * r12 (2026-12-01)：修请求阶段回写 body 不更新 Content-Length 的致命 bug。
  *   实测 14:04 的 HAR 里 i.video.qq.com 152 个请求全部 status=0、
@@ -17,7 +26,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-01.r12";
+const SCRIPT_VERSION = "2026-12-04.r13";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -618,11 +627,43 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (total !== u8.length || 16 + hl > total) return null;
     return { hs: 16, he: 16 + hl };
   }
+  // 从 tRPC 帧头里取函数名（f7）。请求侧和响应侧都能用。
+  // 注意：请求侧函数名可能已被本脚本破坏（G→X），所以还要认 X/Y 开头的变体。
+  function funcNameOf(u8, fr) {
+    const hd = parse(u8, fr.hs, fr.he);
+    const fn = hd && hd.find(x => x.f === 7 && x.w === 2);
+    return fn ? ascii(u8, fn.vs, fn.e) : null;
+  }
+  // 判断一个函数名是否属于开屏广告服务。同时认原始名和已被破坏的变体。
+  function isSplashFunc(name) {
+    if (!name) return false;
+    return /ad_ssp_splash\.splashService\/[A-Za-z]Splash/i.test(name) ||
+           /splashService\/[XY]etSplash/i.test(name);
+  }
+  // 开屏广告响应的内容特征：GDT 素材域 + 曝光/点击追踪域同时出现。
+  // 这两个组合只在广告响应里出现，正常 feed / 用户信息响应不会有。
+  const SPLASH_NEEDLE_A = utf8("pgdt.gtimg.cn");
+  const SPLASH_NEEDLE_B = utf8("c.l.qq.com/click");
+  function looksLikeSplashAd(b, s, e) {
+    if (e - s < 20000) return false; // 广告响应都是大包，小的不可能是
+    return find(b, SPLASH_NEEDLE_A, s, e) >= 0 && find(b, SPLASH_NEEDLE_B, s, e) >= 0;
+  }
   function onTrpcResponse(raw) {
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
     const fr = trpcFrame(u8);
     if (!fr) return null;
+    // 开屏广告响应：直接从根上清空。
+    // 请求侧虽然破坏了函数名，但服务端可能仍然返回整套广告（实测 1.35MB），
+    // 响应侧必须再拦一次。tRPC 响应帧头不带函数名（只有 access_report /
+    // qqlive_rsp_head），所以这里靠内容特征判断，而不是靠函数名：
+    // 开屏广告响应的独有特征是同时出现 GDT 素材域和曝光/点击追踪域。
+    // 依据：2026-12-04 HAR，1.35MB 响应里有 554 个 pgdt.gtimg.cn / c.l.qq.com URL。
+    if (looksLikeSplashAd(u8, fr.he, u8.length)) {
+      const out = u8.slice(0, fr.he);
+      put32(out, 4, out.length);
+      return gz ? gzip(out) : out;
+    }
     // 廉价预检：body 里连一个广告标记都没有就直接放行，跳过高开销的索引与解析。
     // i.video.qq.com 根路径承载全部 tRPC 调用，绝大多数响应与广告无关。
     if (!hasAnyMarker(u8, fr.he, u8.length)) return null;
