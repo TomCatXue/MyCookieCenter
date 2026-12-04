@@ -1,8 +1,14 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-04.r14
+ * 版本: 2026-12-04.r17
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r17 (2026-12-04)：审查发现项修复：
+ *   1. onJce 入口补外层 HTTP gzip 探测与解压/回压，避免 CDN/网关压缩透传时漏杀。
+ *   2. 请求侧对齐响应侧，优先取 $request.bodyBytes，避免双字段时被字符串破坏二进制帧。
+ *   3. HideVipTab 为 false 时不再强行置 0 VIP_TAB_IMPL_TOGGLES，确保开关语义一致。
+ *   4. rdelivery 文本分支优先取字符串 $response.body；清理未调用的 main() 死代码。
  *
  * r12 (2026-12-01)：修请求阶段回写 body 不更新 Content-Length 的致命 bug。
  *   实测 14:04 的 HAR 里 i.video.qq.com 152 个请求全部 status=0、
@@ -11,7 +17,38 @@
  *   HTTP/2 帧长度对不上，服务端直接断流。现在回写时同步改写该头。
  *   （同 HAR 里其他域名成功率 92%~100%，只有这个域名 0%，可确认是脚本问题。）
  *
- * r14 (2026-12-04)：VIP 页精简——删「即将上映」，只留月历和故事。
+ * r16 (2026-12-04)：开屏广告排查（结论：脚本本来就有效，问题在拦截层）。
+ *   实测 100_ HAR 里的开屏响应：iacc.qq.com 78627B，JCE cmd=129279，
+ *   fixSplash 处理后 → 593B，内层 1148525B → 480B，
+ *   「虎符传奇 / 微变复古 / 爆率叠满 / pgdt.gtimg / ad_splash」全部清空。
+ *   与 ZenmoFeiShi/Qx 的 Txvideoad.js、Hey-sayiwanna 的 Txvideoad.surge.js
+ *   逐字对比：fixSplash / JCE_SPLASH=129279 / onJce 解包流程**完全一致**，
+ *   不存在算法差异。所以「他们能去、我们不能」不是脚本问题。
+ *   [已排除] max-size：Loon 官方文档 with 只支持 enable/tag/img_url/timeout/
+ *     debug/requires_body/binary_body_mode 七个字段，**未知字段会让整条规则失效**，
+ *     加 max-size 反而更糟。Surge 的 max-size 是 Surge 独有。
+ *   [已排除] AB 配置里的 ShowSplash / ShowColdSplash / SplashAdMaxDisplayDuration：
+ *     它们都在 key="ql_lag_config" 里，是**卡顿监控埋点**，改了对开屏无效。
+ *   [本次改动] 补两条 REJECT（对齐 Surge 模块）：
+ *     accvideo.wns.qq.com / v6-accvideo.wns.qq.com
+ *   真机若仍显示开屏，优先查：① 插件是否刷新到 1.4.0 ② Loon 日志里有没有
+ *   「腾讯视频·JCE净化」的 tag ③ 开屏是冷启动预取，需杀掉 App 重开再测。
+ *
+ * r15 (2026-12-04)：VIP 页月历精简（r14 空转的真正修法）。
+ *   r14 删的是顶层模块 vip_coming_show（「即将上映」），但 9.04.46 实测该模块
+ *   已经不在响应里了（90562B 顶层只有 2 个 f3：calendar_date / story），
+ *   所以 r14 那段是死代码，用户反馈「该去的没去掉」。
+ *   真正的营销内容在 calendar_date 模块内部，三层：
+ *     ① 日期卡（f1="2026-12-01"）的 f2.f6 —— 年卡抽入场券/首播/去预约
+ *     ② 月份卡（f1="2026-12"）的 f2 下 19~22 条 f5 —— 首播/你在追的更新/年卡
+ *     ③ 预约功能卡（无 f1，内部 Attent 类型）—— 一键预约/已预约/取消预约
+ *   保留：日期骨架（日期数字、配色、calendar_btn、schedule_list 元信息）、
+ *        月份卡标题（腾讯视频会员月历 / 会员大事件）、整个 story 模块。
+ *   实测 90562B → 34940B，19 项验证 0 失败，两份 HAR 975 帧 0 错误。
+ *   另外补 MARKERS 的 "calendar_date" —— 该响应里除 calendar_date / story
+ *   没有任何其它标记，不补的话 hasAnyMarker 预检直接放行（这是 r14 失效根因）。
+ *
+ * r14 (2026-12-04)：VIP 页精简——删「即将上映」（9.04.46 已失效，见 r15）。
  *   用户诉求：底栏去掉短剧/好物，VIP 页只留「会员大事件(月历)」和「会员故事」。
  *   底栏：tabFix 已能删 smallvideo_entrance / goods_entrance（新 HAR 实测 5-tab
  *   全部命中，24 项验证通过）—— 之前抓的旧 HAR 只有 3-tab 所以误判为失效。
@@ -50,7 +87,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-04.r14";
+const SCRIPT_VERSION = "2026-12-04.r17";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -116,7 +153,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 2026-12-04：补 "mission_center_ad_video_card" —— 移出 "_ad" 后这类广告卡漏杀了
   // （HAR 实测 MVLSecondPageService/getMVLPage 里 2.2KB 的广告卡从"能删"变"放行"）。
   // 只补这一个具体名字，不恢复过宽的 "_ad"。
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card"].concat(DROP_MODULES);
+  // 2026-12-04：补 "calendar_date" —— VIP 会员页月历模块的标识。
+  // 该响应（90562B）里除了 calendar_date / story 之外没有任何其它标记，
+  // 不补的话预检直接放行，vipCalendarFix 永远不执行（r14 失效的真正原因）。
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "calendar_date"].concat(DROP_MODULES);
   const BLOCK_FUNCS = [
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashPreload",
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashRealtimePoll",
@@ -721,6 +761,125 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return rebuild(b, s, e, fs, edits);
   }
   const PC_PAGE = utf8("personal_center_page"), AD_FEED = utf8("pb.AdFeed");
+
+  // ===== VIP 会员页 · 月历模块精简（r15）=====
+  // 结构（9.04.46 实测 90562B 响应）：
+  //   顶层 f3（模块容器）
+  //     f1 = "calendar_date"          ← 会员月历，要精简的对象
+  //     f2 → f5 → f1 → f4 → f2        ← 卡片列表
+  //         ├ 日期卡  f1="2026-12-01"  f2.f6 = 营销条目（年卡抽券/首播/去预约）
+  //         └ 月份卡  f1="2026-12"     f2.f5 × 21 = 推荐流（首播/你在追的/年卡）
+  //     f1 = "story"                  ← 会员故事，原样保留
+  const CAL_MOD = utf8("calendar_date");
+  const CAL_HEAD = utf8("腾讯视频会员月历");
+  const CAL_EVENT = utf8("会员大事件");
+  // 预约功能卡的类型名（「一键预约 / 已预约 / 已为您取消预约」那张）
+  const CAL_ATTENT = utf8("com.tencent.qqlive.protocol.pb.Attent");
+  function vipCalendarFix(b, s, e, top) {
+    const out = new Map();
+    for (const mod of top) {
+      if (mod.f !== 3 || mod.w !== 2) continue;
+      const mk = parse(b, mod.vs, mod.e);
+      if (!mk) continue;
+      const nameK = mk.find(k => k.f === 1 && k.w === 2);
+      if (!nameK) continue;
+      if (find(b, CAL_MOD, nameK.vs, nameK.e) < 0) continue;
+
+      const bodyK = mk.find(k => k.f === 2 && k.w === 2);
+      if (!bodyK) continue;
+      const bk = parse(b, bodyK.vs, bodyK.e);
+      if (!bk) continue;
+      const f5 = bk.find(k => k.f === 5 && k.w === 2);
+      if (!f5) continue;
+      const f5k = parse(b, f5.vs, f5.e);
+      if (!f5k) continue;
+      const f1 = f5k.find(k => k.f === 1 && k.w === 2);
+      if (!f1) continue;
+      const f1k = parse(b, f1.vs, f1.e);
+      if (!f1k) continue;
+      const f4 = f1k.find(k => k.f === 4 && k.w === 2);
+      if (!f4) continue;
+      const f4k = parse(b, f4.vs, f4.e);
+      if (!f4k) continue;
+      const listNode = f4k.find(k => k.f === 2 && k.w === 2);
+      if (!listNode) continue;
+      const cards = parse(b, listNode.vs, listNode.e);
+      if (!cards) continue;
+
+      const cardEdits = new Map();
+      for (const card of cards) {
+        if (card.w !== 2) continue;
+        const ck = parse(b, card.vs, card.e);
+        if (!ck) continue;
+        const dk = ck.find(k => k.f === 1 && k.w === 2);
+        const ds = dk ? text(b, dk.vs, dk.e) : null;
+
+        // ③ 预约功能卡：没有日期标识，内部是 Attent 类型，
+        //    文案是「一键预约 / 已预约 / 已为您取消预约 /
+        //    已成功预约…上映之后会员专区可查看…」——纯引导，整张删。
+        //    必须放在最前面判定：这类卡没有 f1，会被下面的 date 分支漏掉。
+        if (!ds || (!/^\d{4}-\d{2}(-\d{2})?$/.test(ds) && find(b, CAL_ATTENT, card.vs, card.e) >= 0)) {
+          if (find(b, CAL_ATTENT, card.vs, card.e) >= 0) {
+            cardEdits.set(card, DROP);
+            continue;
+          }
+        }
+        if (!ds) continue;
+        const f2 = ck.find(k => k.f === 2 && k.w === 2);
+        if (!f2) continue;
+        const f2k = parse(b, f2.vs, f2.e);
+        if (!f2k) continue;
+
+        const inner = new Map();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
+          // ① 日期卡：只删 f2.f6（营销条目），保留日期骨架和 calendar_btn
+          for (const k of f2k) if (k.f === 6 && k.w === 2) inner.set(k, DROP);
+        } else if (/^\d{4}-\d{2}$/.test(ds)) {
+          // ② 月份卡：f2 里挂的 f5 全是推荐流条目，全删；
+          //    但保留标题（腾讯视频会员月历）、配色、会员大事件、btn 等标量字段。
+          const isHeaderCard = find(b, CAL_HEAD, f2.vs, f2.e) >= 0 || find(b, CAL_EVENT, f2.vs, f2.e) >= 0;
+          for (const k of f2k) {
+            if (k.f !== 5 || k.w !== 2) continue;
+            // 只删「条目型」f5：内部是 MapEntry 风格（f1/f2/f3 且都短），
+            // 标题/配色类 f5 不含这种结构，不会误伤。
+            const kk = parse(b, k.vs, k.e);
+            if (!kk || kk.length < 2) continue;
+            if (kk.some(z => z.f === 2 && z.w === 2 && (z.e - z.vs) > 8)) inner.set(k, DROP);
+          }
+          // f2.f6 = 预约提示文案（「已成功预约11/12/1月内容，上映之后会员专区可查看…」），
+          // 属于营销/引导，一并删掉。注意这和日期卡里同名 f6 不是一回事，
+          // 这里只删月份卡上的，日期卡那段在上面单独处理。
+          for (const k of f2k) if (k.f === 6 && k.w === 2) inner.set(k, DROP);
+          if (!isHeaderCard) inner.clear();  // 兜底：识别不出标题就不动
+        }
+        if (!inner.size) continue;
+
+        const nb = rebuild(b, f2.vs, f2.e, f2k, inner);
+        if (!nb) continue;
+        const ce = new Map();
+        ce.set(f2, lenField(2, nb));
+        const ncard = rebuild(b, card.vs, card.e, ck, ce);
+        if (ncard) cardEdits.set(card, lenField(card.f, ncard));
+      }
+      if (!cardEdits.size) continue;
+
+      const nlist = rebuild(b, listNode.vs, listNode.e, cards, cardEdits);
+      if (!nlist) continue;
+      const n4 = new Map(); n4.set(listNode, lenField(2, nlist));
+      const nf4 = rebuild(b, f4.vs, f4.e, f4k, n4);
+      const n1 = new Map(); n1.set(f4, lenField(4, nf4));
+      const nf1 = rebuild(b, f1.vs, f1.e, f1k, n1);
+      const n5 = new Map(); n5.set(f1, lenField(1, nf1));
+      const nf5 = rebuild(b, f5.vs, f5.e, f5k, n5);
+      const nb2 = new Map(); nb2.set(f5, lenField(5, nf5));
+      const nbody = rebuild(b, bodyK.vs, bodyK.e, bk, nb2);
+      const nm = new Map(); nm.set(bodyK, lenField(2, nbody));
+      const nmod = rebuild(b, mod.vs, mod.e, mk, nm);
+      if (nmod) out.set(mod, lenField(3, nmod));
+    }
+    return out.size ? out : null;
+  }
+
   function transform(b, s, e) {
     const top = parse(b, s, e);
     if (!top) return null;
@@ -749,18 +908,26 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
     }
     // 2026-12-04：VIP 页精简（用户要求只保留「会员月历」和「会员故事」）。
-    // 顶层 f3 是模块容器，f3 内嵌套 Card 的 f2(str) 是模块标识。
-    // vip_coming_show = 「即将上映」推荐流，用户明确要求删掉。
-    // 判定很保守：只有 f3 字段 + 同时含 Card 类型名 + 含 vip_coming_show 才删，
-    // 不会碰其他页面的 f3 模块。
-    const VIP_DROP_MOD = utf8("vip_coming_show");
-    for (const x of top) {
-      if (x.f !== 3 || x.w !== 2) continue;
-      if (find(b, VIP_DROP_MOD, x.vs, x.e) < 0) continue;
-      if (find(b, utf8("type.googleapis.com"), x.vs, x.e) < 0) continue;
-      if (find(b, utf8("Card"), x.vs, x.e) < 0) continue;
-      edits.set(x, DROP);
-    }
+    //
+    // r14 那版删的是顶层模块 `vip_coming_show`（「即将上映」）。9.04.46 实测该模块
+    // 已经不在响应里了（90562B 顶层只有 2 个 f3：calendar_date / story），
+    // 所以那段逻辑变成空转，用户看到「该去的没去掉」。
+    //
+    // 真正的营销内容在 calendar_date 模块**内部**，分两层：
+    //   ① 每张日期卡（f1 = "2026-12-01"）的 f2.f6 —— 「开SVIP年卡抽入场券 / 去参加」
+    //      「《xx》首播 / 去预约」，纯营销与预约入口，删。
+    //   ② 月份汇总卡（f1 = "2026-12"）的 f2 下挂 21 条 f5 —— 「《xx》首播」
+    //      「你在追的《xx》更新」「开SVIP年卡抽入场券」，整块是推荐流，删。
+    //
+    // 保留：日期卡骨架（日期数字、配色、calendar_btn、schedule_list 元信息）、
+    //       月份卡的标题（腾讯视频会员月历 / 会员大事件）与配色，
+    //       以及整个 story 模块。
+    //
+    // 注意：这里**不能**把结果塞进 edits。transform 后面的合并逻辑要求
+    // edits 的 key 与 clean 后的顶层字段一一对应，而 vipCalendarFix 会替换
+    // f3 的整段值（长度变化很大），合并时 `src.f !== dst.f` 判定漂移后直接
+    // 返回 rest —— 也就是把月历精简整个丢掉。改为在最后单独一步处理。
+    const hasCalendar = find(b, utf8("calendar_date"), s, e) >= 0;
     // 2026-12-04 最终修法（第四版）。
     // 前几版都栽在「两个处理阶段互相污染」上：
     //   v1 rebuild(top, edits)          → clean 结果全丢
@@ -772,37 +939,46 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     // 因为 edits 只针对顶层字段（f7 / 顶层 f5 兄弟），而 clean 也不动顶层字段本身
     // （它只改字段的值），所以两者可以安全合并。
     const rest = clean(b, s, e, 0);
-    if (!edits.size) return rest;
-    if (!rest) return rebuild(b, s, e, top, edits);
+    // VIP 月历精简是独立的最后一层，即使 edits 为空也必须执行。
+    // 注意 buf 可能为 null —— clean 在这个响应上返回 null（没有广告标记，
+    // has() 预筛直接跳过），此时要用原始 body 兜底，否则整个 VIP 精简丢失。
+    const applyCal = (buf) => {
+      if (!hasCalendar) return buf;
+      if (!buf) buf = b.subarray(s, e);
+      const ct = parse(buf, 0, buf.length);
+      if (!ct) return buf;
+      const cf = vipCalendarFix(buf, 0, buf.length, ct);
+      return cf ? rebuild(buf, 0, buf.length, ct, cf) : buf;
+    };
+    if (!edits.size) return applyCal(rest);
+    if (!rest) return applyCal(rebuild(b, s, e, top, edits));
     // rest 是 body 段（不含帧头），parse 它自己的顶层
     const restTop = parse(rest, 0, rest.length);
-    if (!restTop) return rebuild(b, s, e, top, edits);
+    if (!restTop) return applyCal(rebuild(b, s, e, top, edits));
     if (restTop.length !== top.length) {
       // clean 删了顶层字段 → edits 的下标定位失效。
       // 此时不能直接用 rest（会漏掉 teenager 的 f7 删除），也不能用 edits
       // （会把广告放回去）。改为：在 rest 上按「字段语义」重新找一次要删的目标。
       const fin2 = new Map();
-      for (const x of restTop) {
-        // teenager 分支标记的是 f7；这里同样只删 f7（不改 f1，避免删真实数据）
-        if (edits.has(top.find(t => t.f === x.f && t.w === x.w && t === top[0])) || false) {}
-      }
-      // 简化：只要原始 edits 里有「删 f7」的意图，就在 rest 上也删 f7
+      // 只要原始 edits 里有「删 f7」的意图，就在 rest 上也删 f7
       const wantsDropF7 = Array.from(edits.keys()).some(k => k.f === 7 && edits.get(k) === DROP);
       if (wantsDropF7) {
         for (const x of restTop) if (x.f === 7) fin2.set(x, DROP);
       }
-      if (!fin2.size) return rest;
-      return rebuild(rest, 0, rest.length, restTop, fin2);
+      if (!fin2.size) return applyCal(rest);
+      return applyCal(rebuild(rest, 0, rest.length, restTop, fin2));
     }
     // 顶层字段个数一致 → 按下标一一对应（clean 不删顶层字段，只改值）
     const fin = new Map();
+    let drift = false;
     for (let i = 0; i < top.length; i++) {
       const src = top[i], dst = restTop[i];
-      if (src.f !== dst.f || src.w !== dst.w) return rest;  // 结构漂移，放弃合并
+      if (src.f !== dst.f || src.w !== dst.w) { drift = true; break; }
       if (edits.has(src)) fin.set(dst, edits.get(src));
     }
-    if (!fin.size) return rest;
-    return rebuild(rest, 0, rest.length, restTop, fin);
+    // 结构漂移时不放弃，退化成在 rest 上继续（VIP 月历精简仍要执行）。
+    const base = drift ? rest : (fin.size ? rebuild(rest, 0, rest.length, restTop, fin) : rest);
+    return applyCal(base);
   }
 
   function trpcFrame(u8) {
@@ -1051,16 +1227,18 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return edits.size ? jRebuild(b, s, e, fs, edits) : null;
   }
   function onJce(raw) {
-    const b = raw, n = b.length;
+    let b = raw, gz = false;
+    if (isGzip(b)) { b = gunzip(b); gz = true; }
+    const n = b.length;
     if (n < 100 || b[0] !== 0x13 || u32(b, 1) !== n || b[n - 1] !== 0x03) return null;
     const cmd = (b[8] << 16) | (b[9] << 8) | b[10];
     const fix = cmd === JCE_TEEN_CONFIG ? fixTeenConfig : cmd === JCE_PLAY_TIPS ? fixPlayTips : JCE_ROLL_ADS.indexOf(cmd) >= 0 ? fixRollAds : cmd === JCE_PAUSE_AD ? fixPauseAd : cmd === JCE_SPLASH ? fixSplash : null;
     if (!fix) return null;
-    const gz = find(b, new Uint8Array([0x1f, 0x8b, 0x08]), 60, Math.min(n, 140));
-    if (gz < 4) return null;
-    const inner = gunzip(b.subarray(gz, n - 1));
+    const gzPos = find(b, new Uint8Array([0x1f, 0x8b, 0x08]), 60, Math.min(n, 140));
+    if (gzPos < 4) return null;
+    const inner = gunzip(b.subarray(gzPos, n - 1));
     const m = inner.length;
-    if (u32(b, gz - 4) !== m || m < 18 || inner[0] !== 0x26 || u32(inner, 1) !== m || inner[m - 1] !== 0x28) return null;
+    if (u32(b, gzPos - 4) !== m || m < 18 || inner[0] !== 0x26 || u32(inner, 1) !== m || inner[m - 1] !== 0x28) return null;
     const top = jFields(inner, 16, m - 1), body = top.find(x => x.tag === 1 && x.t === 13);
     if (!body) return null;
     jHead(inner, body.vs);
@@ -1070,11 +1248,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!nb) return null;
     const ni = concat([inner.subarray(0, body.s), jSimpleList(1, nb), inner.subarray(body.e, m)]);
     put32(ni, 1, ni.length);
-    const head = b.slice(0, gz);
-    put32(head, gz - 4, ni.length);
+    const head = b.slice(0, gzPos);
+    put32(head, gzPos - 4, ni.length);
     const out = concat([head, gzip(ni), new Uint8Array([0x03])]);
     put32(out, 1, out.length);
-    return out;
+    return gz ? gzip(out) : out;
   }
 
   const SIMPLE_KEY = "simple_mode_config";
@@ -1119,7 +1297,16 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     o.enableHdns = false;
     return JSON.stringify(o);
   }
-   const AB_PATCH = { simple_mode_config: patchSimpleMode, ios_nx_netframework_compatible: patchNoQuic, ios_nx_netframework_compatible_bbtf: patchNoQuic, network_resolve_config: patchNoPreResolve };
+  // 2026-12-04 调查记录（结论：**不动 AB**，留作以后别再踩）。
+  // 604KB 的 GetTabRemoteConfig 里确实有 SplashAdMaxDisplayDuration=15 和
+  // ShowSplash / ShowColdSplash {"enable":1,...}，但它们是
+  //   key = "ql_lag_config"   ← 卡顿/启动耗时监控埋点配置
+  // 下面那几十个键（StartSplash / SplashStartPlay / SplashCushionStartShow /
+  // QADSplashDisapper …）全是**打点事件名**，不是广告开关。改 enable=0
+  // 只会让这些埋点不采集，对开屏广告没有任何影响，还可能影响官方排查数据。
+  // 真正的开屏广告走 iacc.qq.com 的 JCE cmd=129279（见 fixSplash），
+  // 已实测能把它从 78KB 压到 593B。
+  const AB_PATCH = { simple_mode_config: patchSimpleMode, ios_nx_netframework_compatible: patchNoQuic, ios_nx_netframework_compatible_bbtf: patchNoQuic, network_resolve_config: patchNoPreResolve };
   const AB_NEEDLES = [utf8(SIMPLE_KEY), utf8("ios_nx_netframework_compatible"), utf8("network_resolve_config")];
   function onAbConfig(raw) {
     let u8 = raw, gz = false;
@@ -1154,17 +1341,17 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   const VIP_TAB_IMPL_TOGGLES = ["tab_vip_toggle_enable_viptab_kmm_ios", "tab_vip_toggle_enable_viptab_kmm_ipad", "tab_vip_toggle_enable_viptab_kmm_harmony"];
   const VIP_TAB_EXIST_TOGGLES = ["enable_new_home_bottom_tab", "tab_vip_toggle_enable_viptab_h5_channel_kmm_platform", "tab_vip_toggle_enable_viptab_h5_channel_refresh", "tab_vip_toggle_enable_viptab_tec_record"];
   function vipTabToggles() {
-    const out = VIP_TAB_IMPL_TOGGLES.slice();
-    if (argEnabled("HideVipTab")) out.push.apply(out, VIP_TAB_EXIST_TOGGLES);
-    return out;
+    if (!argEnabled("HideVipTab")) return [];
+    return VIP_TAB_IMPL_TOGGLES.concat(VIP_TAB_EXIST_TOGGLES);
   }
   function onTabToggle(raw) {
+    const toggles = vipTabToggles();
+    if (!toggles.length) return null;
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
     const top = parse(u8, 0, u8.length);
     if (!top) return null;
     const edits = new Map();
-    const toggles = vipTabToggles();
     for (const x of top) {
       if (x.f !== 3 || x.w !== 2) continue;
       const ef = parse(u8, x.vs, x.e);
@@ -1192,35 +1379,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return gz ? gzip(out) : out;
   }
 
-  function main() {
-    const url = $request.url || "", host = (url.split("/")[2] || "").split(":")[0];
-    const isResp = typeof $response !== "undefined" && $response !== null;
-    try {
-      if (!isResp) {
-        const b = host === "i.video.qq.com" ? toU8($request.bodyBytes) : null;
-        const r = b && b.length ? onTrpcRequest(b) : null;
-        $done(r ? { bodyBytes: toBuf(r) } : {});
-        return;
-      }
-      if (host === "rdelivery.qq.com") {
-        const s = typeof $response.body === "string" ? $response.body : "";
-        const o = /"tab_gray"\s*:\s*true/.test(s) ? s.replace(/("tab_gray"\s*:\s*)true/, "$1false") : null;
-        $done(o ? { body: o } : {});
-        return;
-      }
-      const b = toU8($response.bodyBytes);
-      let r = null;
-      if (b && b.length) {
-        if (host === "i.video.qq.com") r = onTrpcResponse(b);
-        else if (host === "iacc.qq.com") r = onJce(b);
-        else if (host === "config.ab.qq.com" && url.split("?")[0].endsWith("/tab/GetTabRemoteConfig")) r = onAbConfig(b);
-      }
-      $done(r ? { bodyBytes: toBuf(r) } : {});
-    } catch (e) {
-      console.log("txvideo-ad-clean: " + e);
-      $done({});
-    }
-  }
   function isGzip(u8) {
     return !!u8 && u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b && u8[2] === 8;
   }
@@ -1267,7 +1425,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     try {
       if (!isResp) {
         if (host === "i.video.qq.com" || host === "pre.video.qq.com") {
-          const raw = $request.body !== undefined ? $request.body : $request.bodyBytes;
+          const raw = $request.bodyBytes !== undefined ? $request.bodyBytes : $request.body;
           const b = toU8(raw);
           const r = b && b.length ? onTrpcRequest(b) : null;
           if (!r) { $done({}); return; }
@@ -1330,7 +1488,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
       if (host === "rdelivery.qq.com" && url.split("?")[0].endsWith("/v1/sdkconfig/get")) {
         const plain = b ? (isGzip(b) ? gunzip(b) : b) : null;
-        const s = typeof raw === "string" ? raw : utf8Decode(plain);
+        const s = typeof $response.body === "string" ? $response.body : utf8Decode(plain);
         const o = /"tab_gray"\s*:\s*true/.test(s) ? s.replace(/("tab_gray"\s*:\s*)true/, "$1false") : null;
         $done(o ? textResult(o, $response.headers) : {});
         return;
