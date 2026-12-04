@@ -1,29 +1,8 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-04.r14
+ * 版本: 2026-12-01.r12
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
- *
- * r14 (2026-12-04)：修 r13 的严重误伤——首页打不开、底栏消失。
- *   r13 用「含 pgdt.gtimg.cn + c.l.qq.com/click」判断开屏广告，
- *   但 getMVLPage（首页信息流）同样含这两样东西。
- *   实测 21 个命中包里 20 个是 getMVLPage，全被整包清空：
- *     169192B -> 189B、334435B -> 189B……
- *   用户症状：首页视频打不开、底栏消失、其他广告反而没清掉。
- *   修正：优先用帧头解析函数名，只有 splashService 才清空；
- *   解析不出时退回「>800KB + 含 interactive_field + 上述两特征」三重约束
- *   （interactive_field 开屏 1/21 命中、首页 0/23，是可靠的区分点）。
- *   回归：40 个真实响应全部正常——首页保留 41%~93%、getNaviPage 100% 放行、
- *   开屏包 1350124B -> 190B。
- *
- * r13 (2026-12-04)：响应侧拦截开屏广告。
- *   2026-12-04 的 HAR 里，GetSplashPreload 返回 1,350,124 字节的完整开屏广告，
- *   包含 554 个 pgdt.gtimg.cn 素材和 c.l.qq.com 点击追踪 URL。
- *   请求侧破坏函数名没拦住它（服务端仍然返回整套广告），所以在响应侧补一道：
- *   命中「GDT 素材域 + 点击追踪域」组合就把 body 段整体丢弃，只留 54 字节帧头。
- *   实测 1350124B -> 190B，386 个真实响应零误伤（330 放行 / 35 feed 清理）。
- *   注意 tRPC 响应帧头不带函数名（只有 access_report / qqlive_rsp_head），
- *   所以判断只能靠内容特征，不能靠 funcNameOf()。
  *
  * r12 (2026-12-01)：修请求阶段回写 body 不更新 Content-Length 的致命 bug。
  *   实测 14:04 的 HAR 里 i.video.qq.com 152 个请求全部 status=0、
@@ -38,7 +17,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-04.r14";
+const SCRIPT_VERSION = "2026-12-01.r12";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -639,63 +618,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (total !== u8.length || 16 + hl > total) return null;
     return { hs: 16, he: 16 + hl };
   }
-  // 从 tRPC 帧头里取函数名（f7）。请求侧和响应侧都能用。
-  // 注意：请求侧函数名可能已被本脚本破坏（G→X），所以还要认 X/Y 开头的变体。
-  function funcNameOf(u8, fr) {
-    const hd = parse(u8, fr.hs, fr.he);
-    const fn = hd && hd.find(x => x.f === 7 && x.w === 2);
-    return fn ? ascii(u8, fn.vs, fn.e) : null;
-  }
-  // 判断一个函数名是否属于开屏广告服务。同时认原始名和已被破坏的变体。
-  function isSplashFunc(name) {
-    if (!name) return false;
-    return /ad_ssp_splash\.splashService\/[A-Za-z]Splash/i.test(name) ||
-           /splashService\/[XY]etSplash/i.test(name);
-  }
-  // 开屏广告响应的内容特征：GDT 素材域 + 曝光/点击追踪域同时出现。
-  // 这两个组合只在广告响应里出现，正常 feed / 用户信息响应不会有。
-  const SPLASH_NEEDLE_A = utf8("pgdt.gtimg.cn");
-  const SPLASH_NEEDLE_B = utf8("c.l.qq.com/click");
-  const SPLASH_NEEDLE_C = utf8("interactive_field");
-  function looksLikeSplashAd(b, s, e) {
-    // 2026-12-04 教训：原来只判「pgdt + c.l.qq.com/click」，getMVLPage 也含这两样，
-    // 21 个命中里有 20 个是首页，被整包清空 → 首页打不开、底栏消失。
-    // 现在加三条硬约束：
-    //   1) 体积 > 800KB（开屏包 1.35MB；首页最大 334KB）
-    //   2) 含 interactive_field（开屏独有，首页 0/23）
-    //   3) 同时含 pgdt.gtimg.cn 与 c.l.qq.com/click
-    if (e - s < 800000) return false;
-    if (find(b, SPLASH_NEEDLE_C, s, e) < 0) return false;
-    return find(b, SPLASH_NEEDLE_A, s, e) >= 0 && find(b, SPLASH_NEEDLE_B, s, e) >= 0;
-  }
   function onTrpcResponse(raw) {
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
     const fr = trpcFrame(u8);
     if (!fr) return null;
-    // 开屏广告响应：直接从根上清空。
-    // 请求侧虽然破坏了函数名，但服务端可能仍然返回整套广告（实测 1.35MB），
-    // 响应侧必须再拦一次。tRPC 响应帧头不带函数名（只有 access_report /
-    // qqlive_rsp_head），所以这里靠内容特征判断，而不是靠函数名：
-    // 开屏广告响应的独有特征是同时出现 GDT 素材域和曝光/点击追踪域。
-    // 依据：2026-12-04 HAR，1.35MB 响应里有 554 个 pgdt.gtimg.cn / c.l.qq.com URL。
-    // ⚠️ 2026-12-04 事故：这里原本只靠「pgdt + c.l.qq.com/click」两个特征判断，
-    // 结果 getMVLPage（首页信息流）也含这两样东西，21 个大包里有 20 个是首页，
-    // 全被当成开屏广告清空 → 首页打不开、底栏消失、其他广告也没清。
-    // 修正：必须先用帧头解析出函数名，只有确实是 splashService 时才清空。
-    // 响应帧头虽然通常不带 f7（只有 access_report / qqlive_rsp_head），
-    // 但能解析出来时才可信；解析不出就退回严格内容特征。
-    const rf = funcNameOf(u8, fr);
-    // 判定分两条路：
-    //   ① 能解析出函数名 → 只认 splashService，绝不动其它接口
-    //   ② 解析不出 → 退回内容特征，但必须同时满足「超大包 + 开屏独有字段」
-    //      开屏包 1.35MB 且含 interactive_field（首页 getMVLPage 没有，实测 0/23），
-    //      这条比原来的「pgdt + c.l.qq.com」严格得多，不会再误伤首页。
-    if (rf ? isSplashFunc(rf) : looksLikeSplashAd(u8, fr.he, u8.length)) {
-      const out = u8.slice(0, fr.he);
-      put32(out, 4, out.length);
-      return gz ? gzip(out) : out;
-    }
     // 廉价预检：body 里连一个广告标记都没有就直接放行，跳过高开销的索引与解析。
     // i.video.qq.com 根路径承载全部 tRPC 调用，绝大多数响应与广告无关。
     if (!hasAnyMarker(u8, fr.he, u8.length)) return null;
