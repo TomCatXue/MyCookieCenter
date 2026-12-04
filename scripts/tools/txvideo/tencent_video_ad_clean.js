@@ -1,6 +1,6 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-04.r13
+ * 版本: 2026-12-04.r14
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
  *
@@ -10,6 +10,15 @@
  *   原因是 $done({ body }) 只换了 body，Content-Length 还是旧值，
  *   HTTP/2 帧长度对不上，服务端直接断流。现在回写时同步改写该头。
  *   （同 HAR 里其他域名成功率 92%~100%，只有这个域名 0%，可确认是脚本问题。）
+ *
+ * r14 (2026-12-04)：VIP 页精简——删「即将上映」，只留月历和故事。
+ *   用户诉求：底栏去掉短剧/好物，VIP 页只留「会员大事件(月历)」和「会员故事」。
+ *   底栏：tabFix 已能删 smallvideo_entrance / goods_entrance（新 HAR 实测 5-tab
+ *   全部命中，24 项验证通过）—— 之前抓的旧 HAR 只有 3-tab 所以误判为失效。
+ *   VIP 页：MVL 响应里顶层 f3 模块，Card 内部 f2=str 标识模块名。
+ *   三个模块 = vip_coming_show(即将上映) / VIPCalendarInfo(月历) / story(故事)。
+ *   现在删 vip_coming_show（保守判定：f3 + Card 类型名 + vip_coming_show 才删）。
+ *   实测 113026B → 保留月历+故事，删除即将上映，6 项验证通过。
  *
  * r13 (2026-12-04)：全面修复误伤 + 补齐覆盖。分 11 处改动：
  *   [误伤修复]
@@ -41,7 +50,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-04.r13";
+const SCRIPT_VERSION = "2026-12-04.r14";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -738,6 +747,19 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         const cf5 = clean(b, f5.vs, f5.e, 1);
         if (cf5) edits.set(f5, lenField(5, cf5));
       }
+    }
+    // 2026-12-04：VIP 页精简（用户要求只保留「会员月历」和「会员故事」）。
+    // 顶层 f3 是模块容器，f3 内嵌套 Card 的 f2(str) 是模块标识。
+    // vip_coming_show = 「即将上映」推荐流，用户明确要求删掉。
+    // 判定很保守：只有 f3 字段 + 同时含 Card 类型名 + 含 vip_coming_show 才删，
+    // 不会碰其他页面的 f3 模块。
+    const VIP_DROP_MOD = utf8("vip_coming_show");
+    for (const x of top) {
+      if (x.f !== 3 || x.w !== 2) continue;
+      if (find(b, VIP_DROP_MOD, x.vs, x.e) < 0) continue;
+      if (find(b, utf8("type.googleapis.com"), x.vs, x.e) < 0) continue;
+      if (find(b, utf8("Card"), x.vs, x.e) < 0) continue;
+      edits.set(x, DROP);
     }
     // 2026-12-04 最终修法（第四版）。
     // 前几版都栽在「两个处理阶段互相污染」上：
