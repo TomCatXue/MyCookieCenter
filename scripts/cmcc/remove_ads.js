@@ -1340,6 +1340,19 @@
     return changed;
   }
 
+  function filterStartInit(payload) {
+    // 开屏广告由启动初始化接口 startInit 下发（rspBody.startImgInfo），
+    // 之前误判为第三方 SDK（cfgc.zztfly.com），实际走移动自家网关。
+    if (!enabled("AggregationAdClean")) return false;
+    var body = payload && payload.rspBody;
+    if (!body || typeof body !== "object") return false;
+    if (!body.startImgInfo && !body.startImgurl && !body.actionUrl) return false;
+    delete body.startImgInfo;
+    delete body.startImgurl;
+    delete body.actionUrl;
+    return true;
+  }
+
   function filterToastNotifications(payload) {
     if (!enabled("AggregationAdClean")) return false;
     var body = payload && payload.rspBody;
@@ -1562,6 +1575,8 @@
       changed = filterMyPage(payload);
     } else if (/\/DN\/multipleInterfaces\/aggregationData(?:\?|$)/.test(url)) {
       changed = filterAggregationData(payload);
+    } else if (/\/DN\/init\/startInit(?:\?|$)/.test(url)) {
+      changed = filterStartInit(payload);
     } else if (/\/DH\/toast\/august\/getToast(?:\?|$)/.test(url)) {
       changed = filterToastNotifications(payload);
     } else if (/\/DN\/(?:init\/getNavigation|bottomNavigationService\/getNavigationInfo)(?:\?|$)/.test(url)) {
