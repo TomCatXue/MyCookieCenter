@@ -1,8 +1,20 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r29
+ * 版本: 2026-12-05.r30
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r30 (2026-12-05)：彻底净化 VIP 页（仅留日历与会员故事）+ 修复月份卡内容缺失：
+ *   1. 在 page_offset=0 的 getPage(100140) 响应中直接删除 top.f3 的 h5cell
+ *      （VipH5Card -> https://film.video.qq.com/h5/exclusive-center/），从协议源头
+ *      移除顶部/中段「会员等级权益 / 权益超丰富 / 滴滴福利 / 会员积分享好礼 / 积分兑好礼」
+ *      整块 H5 营销区，同时省掉 WKWebView 与 24 条 vip.video.qq.com 请求；
+ *      vip_story 二级详情页（?story_type=currentStory）独立跳转不受影响。
+ *   2. 彻底移除 vipCalendarFix（r25）：此前日期卡 f2.f6（当日首播/追剧排播）与月份卡
+ *      f2.f5（会员大事件排播列表）实为日历正文，删除后导致 KMM 月份卡内片单全部消失；
+ *      现在 calendar_date 与 story 原样保留，确保完整月历 + 月份卡 + 我的会员故事正常展示。
+ *   3. 插件侧同步修复 r29 的 `[Rewrite]` 条件语法：Loon 条件不支持 !=，改用
+ *      `${response.status} == 200` 放行 OPTIONS 204 并完整保留服务端 CORS 头。
  *
  * r29 (2026-12-05)：恢复「我的会员故事」+ VIP 页性能优化 + 月历配图误删修复。
  *   1. 根因实证（IPA 二进制 + 96_~113_ HAR）：vip_story（VIPBenefitStoryViewModel.kt）
@@ -178,7 +190,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r29";
+const SCRIPT_VERSION = "2026-12-05.r30";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -246,10 +258,9 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 只补这一个具体名字，不恢复过宽的 "_ad"。
   // 2026-12-04：用 "vip_coming_show" / "VIPBenefitsHeadInfoCard" 替代 "calendar_date"，
   // 只删 VIP 页「即将上映」与头卡推广，不再改动 calendar_date 内部结构。
-  // 2026-12-05：补 "calendar_date" —— r25 月历内营销位精简的触发标记。
-  // 日历卡响应里除了 calendar_date / story 没有其它 MARKERS 标记，不补的话
-  // hasAnyMarker 预检直接放行，vipCalendarFix 永不执行（r15 失效根因）。
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "VIPBenefitsHeadInfoCard", "calendar_date"].concat(DROP_MODULES);
+  // 2026-12-05：移出 "calendar_date"（完整保留月历与月份卡内剧集日程，不再改动其内部），
+  // 改补 "VipH5Card" 以在 page_offset=0 捕获并移除内嵌推广 H5 模块（h5cell / exclusive-center）。
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "VIPBenefitsHeadInfoCard", "VipH5Card"].concat(DROP_MODULES);
   const BLOCK_FUNCS = [
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashPreload",
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashRealtimePoll",
@@ -898,26 +909,36 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   }
   const PC_PAGE = utf8("personal_center_page"), AD_FEED = utf8("pb.AdFeed");
 
-  // ===== VIP 会员页 · 精简（r18）=====
-  // 1. MVL 响应（page_id=100140）：只删顶层 f3 里的 vip_coming_show（「即将上映」），
-  //    calendar_date（「会员月历」）与 story（「我的会员故事」）原封不动保留。
+  // ===== VIP 会员页 · 精简（r30）=====
+  // 1. MVL/getPage 响应（page_id=100140）：删除顶层 f3 中的 vip_coming_show（「即将上映」）
+  //    与 h5cell（VipH5Card -> exclusive-center 权益/等级/积分商城 H5 营销区）；
+  //    today（今日日历）、calendar_date（完整会员月历与月份卡片单）、story（我的会员故事）完整保留。
   // 2. IDCardJ 响应（VIPAreaChannelUN/IDCardJ）：删顶层 f5「小助理」与头卡内
   //    「开JUMP卡去现场」按钮（ad.channel.userinfo.vip）。
   const VIP_DROP_MOD = utf8("vip_coming_show");
+  const VIP_H5_CARD = utf8("VipH5Card");
+  const VIP_EXC_CENTER = utf8("exclusive-center");
   const VIP_ID_CARD = utf8("VIPBenefitsHeadInfoCard");
   const VIP_JUMP_PTAG = utf8("ad.channel.userinfo.vip");
   const VIP_AI_ENT = utf8("ai_entrance");
   const VIP_AI_PTAG = utf8("ad.channel.ai");
-  function dropVipComingShow(buf) {
-    if (!buf || find(buf, VIP_DROP_MOD, 0, buf.length) < 0) return buf;
+  function dropVipMods(buf) {
+    const hasComing = buf && find(buf, VIP_DROP_MOD, 0, buf.length) >= 0;
+    const hasH5 = buf && find(buf, VIP_H5_CARD, 0, buf.length) >= 0 && find(buf, VIP_EXC_CENTER, 0, buf.length) >= 0;
+    if (!hasComing && !hasH5) return buf;
     const vt = parse(buf, 0, buf.length);
     if (!vt) return buf;
     const ve = new Map();
     for (const x of vt) {
       if (x.f !== 3 || x.w !== 2) continue;
-      if (find(buf, VIP_DROP_MOD, x.vs, x.e) < 0) continue;
-      if (find(buf, TYPE, x.vs, x.e) >= 0 && find(buf, PROTO_CARD, x.vs, x.e) >= 0) {
+      if (hasComing && find(buf, VIP_DROP_MOD, x.vs, x.e) >= 0 && find(buf, TYPE, x.vs, x.e) >= 0 && find(buf, PROTO_CARD, x.vs, x.e) >= 0) {
         ve.set(x, DROP);
+        continue;
+      }
+      if (hasH5 && find(buf, VIP_H5_CARD, x.vs, x.e) >= 0 && find(buf, VIP_EXC_CENTER, x.vs, x.e) >= 0) {
+        const mk = parse(buf, x.vs, x.e);
+        const f1 = mk && mk.find(k => k.f === 1 && k.w === 2);
+        if (f1 && ascii(buf, f1.vs, f1.e) === "h5cell") ve.set(x, DROP);
       }
     }
     return ve.size ? (rebuild(buf, 0, buf.length, vt, ve) || buf) : buf;
@@ -971,125 +992,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return ve.size ? (rebuild(buf, 0, buf.length, vt, ve) || buf) : buf;
   }
 
-  // ===== VIP 会员页 · 月历内营销位精简（r25）=====
-  // 目标：删掉 calendar_date 模块内部卡片的营销/预约条目，让月历变短，
-  // 使排在后面的 story（「我的会员故事」）自然浮上来。
-  //
-  // 结构（9.04.46 与 9.04.66 实测一致，112_ HAR 复核）：
-  //   顶层 f3(calendar_date) → f2 → f5 → f1 → f4 → f2（卡片列表）
-  //   卡片分三类（按 f1 标识）：
-  //     ① 日期卡  f1="2026-12-01"（24 张）：f2.f6 = 营销条目（首播/追剧/年卡抽券），
-  //        删 f2.f6；保留 f2.f2/f3/f7/f8/f9（日期数字、配色、calendar_btn、
-  //        schedule_list 元信息）→ 日期格子本体不动。
-  //     ② 月份卡  f1="2026-12"（3 张）：f2 下挂 19~22 条 f5（首播/你在追的更新）
-  //        + f6（预约提示文案），全删；保留标题（腾讯视频会员月历/会员大事件）与配色。
-  //     ③ 预约卡  无 f1、内部 Attent 类型：整卡删（一键预约/已预约/取消预约）。
-  //   story 模块（f1="story"）不在本函数处理范围，原样保留。
-  //
-  // 与 r15 的区别：r15 曾把整个 calendar_date 删空导致闪退。这里只删卡片内部的
-  // 明确营销字段（f6 营销条目 / f5 推荐流 / Attent 预约卡），不动卡片骨架。
-  const CAL_MOD = utf8("calendar_date");
-  const CAL_HEAD = utf8("腾讯视频会员月历");
-  const CAL_EVENT = utf8("会员大事件");
-  const CAL_ATTENT = utf8("com.tencent.qqlive.protocol.pb.Attent");
-  function vipCalendarFix(buf) {
-    if (!buf || find(buf, CAL_MOD, 0, buf.length) < 0) return buf;
-    const top = parse(buf, 0, buf.length);
-    if (!top) return buf;
-    const edits = new Map();
-    for (const mod of top) {
-      if (mod.f !== 3 || mod.w !== 2) continue;
-      const mk = parse(buf, mod.vs, mod.e);
-      if (!mk) continue;
-      const nameK = mk.find(k => k.f === 1 && k.w === 2);
-      if (!nameK || find(buf, CAL_MOD, nameK.vs, nameK.e) < 0) continue;
-
-      const bodyK = mk.find(k => k.f === 2 && k.w === 2);
-      if (!bodyK) continue;
-      const bk = parse(buf, bodyK.vs, bodyK.e);
-      if (!bk) continue;
-      const f5 = bk.find(k => k.f === 5 && k.w === 2);
-      if (!f5) continue;
-      const f5k = parse(buf, f5.vs, f5.e);
-      if (!f5k) continue;
-      const f1 = f5k.find(k => k.f === 1 && k.w === 2);
-      if (!f1) continue;
-      const f1k = parse(buf, f1.vs, f1.e);
-      if (!f1k) continue;
-      const f4 = f1k.find(k => k.f === 4 && k.w === 2);
-      if (!f4) continue;
-      const f4k = parse(buf, f4.vs, f4.e);
-      if (!f4k) continue;
-      const listNode = f4k.find(k => k.f === 2 && k.w === 2);
-      if (!listNode) continue;
-      const cards = parse(buf, listNode.vs, listNode.e);
-      if (!cards) continue;
-
-      const cardEdits = new Map();
-      for (const card of cards) {
-        if (card.w !== 2) continue;
-        const ck = parse(buf, card.vs, card.e);
-        if (!ck) continue;
-        const dk = ck.find(k => k.f === 1 && k.w === 2);
-        const ds = dk ? text(buf, dk.vs, dk.e) : null;
-
-        // ③ 预约卡：无 f1 日期标识 + 内部 Attent 类型 → 整卡删。
-        //    注意：日期卡内部也有「去预约」按钮（同样含 Attent 字符串），
-        //    所以必须同时满足「无日期标识」才删，否则会误删日期卡。
-        if (!ds && find(buf, CAL_ATTENT, card.vs, card.e) >= 0) {
-          cardEdits.set(card, DROP);
-          continue;
-        }
-        if (!ds) continue;
-        const f2 = ck.find(k => k.f === 2 && k.w === 2);
-        if (!f2) continue;
-        const f2k = parse(buf, f2.vs, f2.e);
-        if (!f2k) continue;
-
-        const inner = new Map();
-        if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
-          // ① 日期卡：删 f2.f6（营销条目），保留日期格子
-          for (const k of f2k) if (k.f === 6 && k.w === 2) inner.set(k, DROP);
-        } else if (/^\d{4}-\d{2}$/.test(ds)) {
-          // ② 月份卡：删 f2.f5（推荐流条目）；保留 f2.f6（分享底图 PNG 对）与 f2.f7（分享二维码）
-          const isHeader = find(buf, CAL_HEAD, f2.vs, f2.e) >= 0 || find(buf, CAL_EVENT, f2.vs, f2.e) >= 0;
-          if (isHeader) {
-            for (const k of f2k) {
-              if (k.f === 5 && k.w === 2) inner.set(k, DROP);
-            }
-          }
-        }
-        if (!inner.size) continue;
-        const nb = rebuild(buf, f2.vs, f2.e, f2k, inner);
-        if (!nb) continue;
-        const ce = new Map();
-        ce.set(f2, lenField(2, nb));
-        const ncard = rebuild(buf, card.vs, card.e, ck, ce);
-        if (ncard) cardEdits.set(card, lenField(card.f, ncard));
-      }
-      if (!cardEdits.size) continue;
-
-      const nlist = rebuild(buf, listNode.vs, listNode.e, cards, cardEdits);
-      if (!nlist) continue;
-      const n4 = new Map(); n4.set(listNode, lenField(2, nlist));
-      const nf4 = rebuild(buf, f4.vs, f4.e, f4k, n4);
-      if (!nf4) continue;
-      const n1 = new Map(); n1.set(f4, lenField(4, nf4));
-      const nf1 = rebuild(buf, f1.vs, f1.e, f1k, n1);
-      if (!nf1) continue;
-      const n5 = new Map(); n5.set(f1, lenField(1, nf1));
-      const nf5 = rebuild(buf, f5.vs, f5.e, f5k, n5);
-      if (!nf5) continue;
-      const nb2 = new Map(); nb2.set(f5, lenField(5, nf5));
-      const nbody = rebuild(buf, bodyK.vs, bodyK.e, bk, nb2);
-      if (!nbody) continue;
-      const nm = new Map(); nm.set(bodyK, lenField(2, nbody));
-      const nmod = rebuild(buf, mod.vs, mod.e, mk, nm);
-      if (nmod) edits.set(mod, lenField(3, nmod));
-    }
-    return edits.size ? (rebuild(buf, 0, buf.length, top, edits) || buf) : buf;
-  }
-
   function transform(b, s, e) {
     const top = parse(b, s, e);
     if (!top) return null;
@@ -1118,16 +1020,15 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
     }
     const hasVipComing = find(b, VIP_DROP_MOD, s, e) >= 0;
+    const hasVipH5 = find(b, VIP_H5_CARD, s, e) >= 0 && find(b, VIP_EXC_CENTER, s, e) >= 0;
     const hasVipCard = find(b, VIP_ID_CARD, s, e) >= 0;
-    const hasCalendar = find(b, CAL_MOD, s, e) >= 0;
     const rest = clean(b, s, e, 0);
     const applyVip = (buf) => {
-      if (!hasVipComing && !hasVipCard && !hasCalendar) return buf;
+      if (!hasVipComing && !hasVipH5 && !hasVipCard) return buf;
       const orig = buf || b.subarray(s, e);
       let cur = orig;
-      if (hasVipComing) cur = dropVipComingShow(cur);
+      if (hasVipComing || hasVipH5) cur = dropVipMods(cur);
       if (hasVipCard) cur = vipIdCardFix(cur);
-      if (hasCalendar) cur = vipCalendarFix(cur);
       return cur === orig ? buf : cur;
     };
     if (!edits.size) return applyVip(rest);
