@@ -23,6 +23,7 @@
 | [**Duolingo.plugin**](./Duolingo.plugin) (v3.0.0) | **订阅解锁**：注入 Gold 家庭订阅，解锁免广告 / 无限心 / AI 功能 (j4gm4g 原作) | 规则型，无需开关 |
 | [**MiguMusic.plugin**](./MiguMusic.plugin) (v1.0.1) | **去广告**：关闭开屏与运营广告、清空营销位、注入 no_ads 权益、拦截推广 SDK | 规则型，无需开关 |
 | [`XczCandle.plugin`](./XczCandle.plugin) (v1.0.0) | 西窗烛：会员标记注入，解锁客户端本地会员分支（ddgksf2013 原作，上游已下架留存版） | 规则型，无需开关 |
+| [`APNsProxy.plugin`](./APNsProxy.plugin) (v1.0.0) | APNs 分流：Apple 推送流量走代理，解决大陆网络下 Telegram/WhatsApp 退后台收不到推送（Muse 原作） | 规则型，无需开关 |
 
 ## 使用
 

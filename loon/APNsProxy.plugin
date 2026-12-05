@@ -1,0 +1,28 @@
+#!name = APNs 推送分流
+#!desc = 让 Apple 推送服务(APNs)流量走代理，解决大陆网络下 Telegram、WhatsApp 等应用退到后台收不到推送的问题。前提：Loon 设置里的「路由系统服务」保持开启。使用方法：安装后打开本插件页面，在策略处把 PROXY 选为你自己的代理策略组即可。
+#!author = Muse
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/apple_color.png
+#!tag = Apple,推送,分流
+#!type = normal
+#!version = 1.0.0
+#!date = 2026-12-05 10:50
+
+[Rule]
+# 策略 PROXY 是 Loon 插件官方的可变量策略位（见官方插件文档「插件规则可用策略」）：
+# 它不是某个固定策略组的名字，安装后 Loon 会在本插件页面生成策略组选择项，由使用者选自己的组。
+# APNs 推送域名：apsd 与苹果推送服务器的长连接（courier.push.apple.com 等，端口 5223/443）
+DOMAIN-SUFFIX,push.apple.com,PROXY
+# Apple 全段地址：APNs 服务器全部位于 17.0.0.0/8（Apple 官方企业网络文档），兜住不走域名的直连 IP 连接
+IP-CIDR,17.0.0.0/8,PROXY,no-resolve
+# Apple 官方公布的 APNs 专用 IPv4 网段（均在上面的 17.0.0.0/8 之内，显式列出便于按需取舍）
+IP-CIDR,17.249.0.0/16,PROXY,no-resolve
+IP-CIDR,17.252.0.0/16,PROXY,no-resolve
+IP-CIDR,17.57.144.0/22,PROXY,no-resolve
+IP-CIDR,17.188.128.0/18,PROXY,no-resolve
+IP-CIDR,17.188.20.0/23,PROXY,no-resolve
+# Apple 官方公布的 APNs IPv6 网段
+IP-CIDR6,2620:149:a44::/48,PROXY,no-resolve
+IP-CIDR6,2403:300:a42::/48,PROXY,no-resolve
+IP-CIDR6,2403:300:a51::/48,PROXY,no-resolve
+IP-CIDR6,2a01:b740:a42::/48,PROXY,no-resolve
