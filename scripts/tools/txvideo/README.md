@@ -10,19 +10,34 @@
 - **GDT 广告联盟与遥测**：`DOMAIN-SUFFIX,gdt.qq.com` 直拒；`p.l.qq.com`、`dp3.qq.com`、`otheve.beacon.qq.com` 直拒。
 - **前贴/广告服务器**：IPA 标记为 `prerollAdDomain` 的 `lives.l.qq.com` 与 `adServerDomain` 的 `news.l.qq.com` 直拒。
 - **去底栏与简洁模式**：`simple_mode_config` 启用 `tab_bar_cut_enable=1`，`tab_bar_cut_whitelist` 按开关动态计算（底栏 5 位：0=首页、1=短剧、2=VIP会员、3=好物、4=我的；QX 的 `0;2;4` 即隐藏 1/3）。同时保留 `GetTabListRsp` 的 key 字节匹配兜底，不重写剩余字段。
-- **VIP 会员底栏**：`config.ab.qq.com/tab/GetTabToggle` 中 `tab_vip_toggle_enable_viptab_kmm_ios`（及 ipad/harmony 变体）保持置 `0` 避免 KMM 原生 VIP 页闪退；开启 `HideVipTab` 后同时关闭 `enable_new_home_bottom_tab` 等入口开关与 `GetTabListRsp` VIP tab。
-- **VIP 会员页精简**：`getMVLPage`（`page_id=100140`）仅删除 `vip_coming_show`（「即将上映」），完整保留 `calendar_date`（会员月历）与 `story`（我的会员故事）；清理 `IDCardJ` 的「小助理」与「开JUMP卡去现场」按钮；拦截内嵌 WebView `film.video.qq.com/h5/exclusive-center/`，使其自适应收缩为 `0px`（不改动带 `hidetitlebar=1` / `story_type=` 的独立详情页），隐藏会员等级权益 / VIP 限时权益 / V力值与第三方福利模块。
-- **播放页 SVIP/特惠/升级按钮**：MITM `vip.video.qq.com`，将 `rpc/trpc.vip_ad_promotion.accessor.Accessor/Access`、`rpc/trpc.vip_price_group.svip_price_logic.SvipPriceLogic/GetSvipPrices`、`rpc/trpc.svip_proj.trpc_vip_update.GetVipUpdateInfos/GetVipUpdateInfos` 响应分别改写为空广告位、空价格表、空升级信息。
+- **VIP 会员底栏**：`config.ab.qq.com/tab/GetTabToggle` 中 `tab_vip_toggle_enable_viptab_kmm_ios`（及 ipad/harmony 变体）默认保持原生不置 `0`（仅开启 `HideVipTab` 时置 `0`），以确保 `VIPBenefitStoryViewModel`（我的会员故事）和完整 KMM 会员月历正常显示。
+- **VIP 会员页精简**：`getPage` / `getMVLPage`（`page_id=100140`）移除 `h5cell`（`VipH5Card` -> `exclusive-center` 权益/等级/积分商城 H5）、`today`（`vip_today`）、`vip_coming_show`（「即将上映」）与 `calendar_date` 内无日期标识的独立 `Attent` 预约卡，仅完整保留 `calendar_date`（含月份卡「会员大事件」与每日排播片单）及 `story`（「我的会员故事」）；同时清理 `IDCardJ` 的「小助理」与「开JUMP卡去现场」按钮。
+- **播放页 SVIP/特惠/升级按钮 & 灰度开关**：通过插件 `[Rewrite]` 原生 `response.json.jq` / `response.body.replace`（带 `${response.status} == 200` 守卫，放行 `OPTIONS 204` 并完整保留服务端 CORS 头）改写 `vip.video.qq.com` 相关接口及 `rdelivery.qq.com/v1/sdkconfig/get`，无需拉起 JS 引擎。
 - **预鉴权 VIP 推广按钮**：`VideoPreAuthService` 响应内 `PayBgGradientTitleBtn`（`开通SVIP` / `升级SVIP` 按钮，`ptag=ad.page.detail.vipbtn`）按 `right_top` / `right` 位置整体删除，保留 `PayText` 说明文字与重播/退出按钮。
 - **详情页 VIP 营销卡片**：`VideoDetailService` 响应内 `vip_bar_section` 区块（含 `VIPActivityEntry`）整体删除，移除视频下方随视频变化的 SVIP/营销条。
 - **响应级兜底**：`AdFeedInfo`、`AdResponseInfo`、`InnerAd`、`LoadingConfig`、`PreloadResourceInfo`、`GetTabListRsp`、`personal_center_page`、`outerPaster` 等标记节点递归清理。
 
-## 文件
+## 文件（职责拆包）
 
 - Loon 插件：`loon/TencentVideo.plugin`
-- 脚本：`scripts/tools/txvideo/tencent_video_ad_clean.js`
+- 响应净化主脚本（tRPC 响应 + VIP 页裁剪）：`scripts/tools/txvideo/tencent_video_ad_clean.js`
+- 请求拦截轻量脚本（tRPC 广告函数置零 + `getNaviPage` 刷新）：`scripts/tools/txvideo/tencent_video_ad_clean.request.js`
+- 配置净化轻量脚本（JCE 开屏/贴片/弹窗 + AB 简洁模式 + `GetTabToggle`）：`scripts/tools/txvideo/tencent_video_ad_clean.config.js`
 
 > v1.0.2 修复：v1.0.1 曾沿用 QX 的 tab 重排逻辑，把 9.04.75 的 `request_type`（字段 2）当成索引删除、并把 `return_tab_name`（字段 16）改写成 varint，导致底栏错乱。v1.0.5 改为 `tab_bar_cut_whitelist` 位置白名单动态计算，并据 HAR 补上 `vip.video.qq.com` 的 SVIP 推广改写。
+
+## 历史修订归档（原脚本头部记录）
+
+- **r11 (2026-11-24)**：响应侧新增单趟多模式预检（`hasAnyMarker`），按首字节建索引，200KB 无广告响应耗时 `-76.5%`。
+- **r12 (2026-12-01)**：请求体改写后同步更新 `Content-Length`（r13 补删 `Transfer-Encoding`），避免服务端断流导致 `status=0`。
+- **r13 (2026-12-04)**：从 `AD_ANY` 移出 `LoadingConfig`/`PreloadResourceInfo`；`MARKERS` 移出过宽的 `"_ad"`；`isAdElement` 禁止删带 `f1` 正常内容块；`teenager_popup_ctrl` 改删 `f7`；补齐 `outerPaster`/`adBlock` 6/6 与 `LimitRead` 放行。
+- **r14~r17 (2026-12-04)**：新增 VIP 页 `vip_coming_show` 清理；补外层 JCE gzip 解压与 `bodyBytes` 字符串/数组兜底。
+- **r18~r20 (2026-12-04~05)**：移除早期 H5 CSS 注入与全量 VIP 页裁剪，解决黑屏问题。
+- **r21~r27 (2026-12-05)**：探索经 `vip.video.qq.com` JSON（`LevelBenefits`/`SKUBenefits`/`VMall`）精简权益区与月历卡片。
+- **r28 (2026-12-05)**：曾恢复 `exclusive-center` 请求侧防缓存（后证实非会员故事主因）。
+- **r29 (2026-12-05)**：IPA 与 HAR 定位出 `tab_vip_toggle_enable_viptab_kmm_ios=0` 降级回 VN 容器导致不渲染 `vip_story`，恢复 KMM 默认开关；将纯 JSON/文本改写迁至 `[Rewrite]`，`onTabToggle` 补针串预检与 UA 门控，`indexMarkers` 改单趟扫表。
+- **r30 (2026-12-05)**：在 `page_offset=0` 直接移除 `h5cell` 推广容器并撤回 `vipCalendarFix` 恢复月份卡排播；修复 `[Rewrite]` 中 Loon 不支持的 `!=` 条件语法，改用 `${response.status} == 200`。
+- **r31 (2026-12-05)**：拆分为 `.request.js` / `.config.js` / 主脚本三文件降低冷启动解析体积；VIP 页同步移除 `vip_today` 与独立无日期 `Attent` 预约卡；插件 `[Rule]` 补齐全部 MitM 域 QUIC/UDP443 与常见遥测主机 `REJECT`，`Alt-Svc` 改 `/^.+$/`，脚本规则补充显式 `timeout`。
 
 ## 底栏开关
 
@@ -49,12 +64,12 @@ IPA 内 `com.tencent.kmm.tabbar.data.model.TabBarData` 的默认表已确认包�
    ```
 3. 插件 MITM 主机：
    ```text
-   i.video.qq.com, pre.video.qq.com, iacc.qq.com, config.ab.qq.com, tconfig.ab.qq.com, tab.video.qq.com, rdelivery.qq.com, vip.video.qq.com, film.video.qq.com
+   i.video.qq.com, pre.video.qq.com, iacc.qq.com, config.ab.qq.com, tconfig.ab.qq.com, tab.video.qq.com, rdelivery.qq.com, vip.video.qq.com
    ```
-4. 脚本地址指向：
-   ```text
-   https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=<sha256前8位>
-   ```
+4. 脚本地址（均使用 `?v=<sha256前8位>` 规避缓存）：
+   - `scripts/tools/txvideo/tencent_video_ad_clean.js`（tRPC 响应净化）
+   - `scripts/tools/txvideo/tencent_video_ad_clean.request.js`（tRPC 请求拦截）
+   - `scripts/tools/txvideo/tencent_video_ad_clean.config.js`（JCE / AB / TabToggle 配置净化）
 
 > 插件通过 `?v=<sha256前8位>` 规避 GitHub raw 的 CDN 缓存；修改脚本后运行 `npm run sync-cache-bust:write` 自动同步哈希。
 
@@ -82,6 +97,8 @@ IPA 内 `com.tencent.kmm.tabbar.data.model.TabBarData` 的默认表已确认包�
 
 ```powershell
 node --check scripts\tools\txvideo\tencent_video_ad_clean.js
+node --check scripts\tools\txvideo\tencent_video_ad_clean.request.js
+node --check scripts\tools\txvideo\tencent_video_ad_clean.config.js
 npm run verify
 ```
 
