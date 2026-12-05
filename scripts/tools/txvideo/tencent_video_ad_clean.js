@@ -1,14 +1,21 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r26
+ * 版本: 2026-12-05.r28
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
  *
- * r26 (2026-12-05)：隐藏顶部「会员积分享好礼」H5 区块。
- *   该区块是 film.video.qq.com/x/welfare-new/ 的 H5（含「积分兑」tab），
- *   标题「会员积分享好礼」是客户端写死、协议删不掉，但整个区块是 H5 容器，
- *   注入 CSS 隐藏即可。精确匹配 /x/welfare-new/ 路径，不碰 exclusive-center
- *   （月历+观影故事的 H5）—— 这是 r18 白屏的教训：域名级注入会误伤正文。
+ * r28 (2026-12-05)：恢复 exclusive-center H5 的 request 侧防缓存规则。
+ *   会员故事一直不显示的根因：exclusive-center 是 Vite SPA，壳 HTML 加载后
+ *   还需动态加载 /assets/index-*.js 才能渲染 story（会员故事/观影人设等复杂卡片）。
+ *   r20 删掉插件里 exclusive-center 的 request+response 规则后，SPA 的 JS 走了
+ *   坏缓存（304/旧壳），加载不完整 → 会员故事不渲染。月历是 native 模块不受影响。
+ *   修复：插件加回 request 规则（脚本 1625 行已有剥 if-none-match 的逻辑，之前是
+ *   死代码），强制 JS 每次重新拉取。response 侧不碰（r18 就是 response 注入 CSS 白屏）。
+ *
+ * r27 (2026-12-05)：撤回 r26 的 welfare-new H5 隐藏。
+ *   实测 welfare-new 内容是「联通积分兑VIP / 招商银行积分兑换」等运营商/银行合作，
+ *   与「会员积分享好礼」区块无关。后者标题是客户端 native 写死，协议层删不掉，
+ *   也不在 welfare-new 里。保留 r25 的月历营销位精简。
  *
  * r25 (2026-12-05)：月历内营销位精简 —— 删日期卡/月份卡内的营销条目。
  *   月历(calendar_date)内部卡片分三类，只删营销字段、保留日期格子：
@@ -163,7 +170,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r26";
+const SCRIPT_VERSION = "2026-12-05.r28";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1683,26 +1690,16 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done(o ? textResult(o, $response.headers) : {});
         return;
       }
-      // r26 (2026-12-05)：只隐藏 welfare-new 这个「会员积分享好礼」H5 区块。
-      // 与 r18 的区别：r18 对 film.video.qq.com 整个域注入 CSS，把月历/观影故事
-      // 的 exclusive-center H5 也一起藏了 → 白屏。这次精确匹配 /x/welfare-new/ 路径，
-      // 只藏顶部「会员积分享好礼 / 积分兑」区块，不碰 exclusive-center。
-      if (host === "film.video.qq.com" && /\/x\/welfare-new\//i.test(url)) {
-        const html = typeof $response.body === "string" ? $response.body : (b ? utf8Decode(inputGzip ? gunzip(b) : b) : "");
-        if (html && /<\/head>/i.test(html) && !html.includes('id="txv-welfare-hide"')) {
-          const style = '<style id="txv-welfare-hide">html,body{height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;margin:0!important;padding:0!important;background:transparent!important}#app{display:none!important}</style>';
-          $done(textResult(html.replace(/<\/head>/i, style + "</head>"), $response.headers));
-          return;
-        }
-        $done({});
-        return;
-      }
       // r20 (2026-12-05)：删除 r18 的 film.video.qq.com 整体 H5 CSS 注入。
       // 白屏实锤：VIP 页「领权益」tab 的正文（含会员月历/观影报告）本身就是
       // film.video.qq.com 的 H5 页面渲染的，URL 不一定带 hidetitlebar=1。
       // r18 把 html/body/#app/main.main 全部 height:0 + 子节点 display:none，
       // 命中即整页黑屏 —— 用户截图（V 头图正常、下方全黑）就是这个 CSS 的效果。
-      // 现在只保留 welfare-new 的精准隐藏（见上），exclusive-center 一律不碰。
+      // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
+      // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
+      // r26 曾尝试精确匹配 /x/welfare-new/ 隐藏「会员积分享好礼」区块，但发现
+      // welfare-new 实为「联通积分兑VIP」运营商合作 H5，与「会员积分享好礼」无关，
+      // r27 撤回该改动（「会员积分享好礼」标题是客户端 native 写死，协议删不掉）。
       if (host === "vip.video.qq.com") {
         // r21 修：vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放在
         // $response.body（UTF-8 字符串），bodyBytes 为 null。若走 pickBytes，
