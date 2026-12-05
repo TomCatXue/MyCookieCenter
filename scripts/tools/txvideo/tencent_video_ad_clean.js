@@ -1,18 +1,23 @@
 /**
  * 腾讯视频 · 全量广告净化（tRPC 响应与 VIP 页主脚本）
- * 版本: 2026-12-05.r31
+ * 版本: 2026-12-05.r32
  * 协议: tRPC / protobuf / gzip
  *
- * r31 (2026-12-05)：拆分为 3 个独立轻量脚本（主脚本 / request / config），降低冷启动开销；
- *   VIP 会员页（page_id=100140）移除 today（vip_today）、h5cell（VipH5Card -> exclusive-center）、
- *   vip_coming_show 及 calendar_date 内无 f1 的独立 Attent 预约卡，仅保留完整会员月历与我的会员故事。
+ * r32 (2026-12-05)：修复进入 VIP 页后续次顶部白块及闪退（v1.6.0 回归）：
+ *   1. 移除 vipAttentFix：calendar_date 内无 f1 的 Attent 字段实为 VIPCalendarInfo.f8
+ *      （预约按钮文案/状态配置，并非独立卡片）；真正「即将上映 / 预约」模块是 vip_coming_show
+ *      （dropVipMods 已移除），删掉 f8 会导致 calendar_date 内部结构缺字段而引发闪退。
+ *   2. 将 page_offset=0 的 today（vip_today）移除改为可选项 HideVipToday（默认 false）：
+ *      page_offset=0 仅含 today 与 h5cell 两块，若双删使 page_offset=0 返回 0 个模块
+ *      （top.f3=[] 而 hasNextPage=1），KMM 在后续重进时日历上方易出现空白并触发分页异常闪退。
+ *      默认保留 today + 移除 h5cell / vip_coming_show；如需测试仅留日历+故事可手动开启开关。
  *   完整变更历史归档于同目录 README.md。
  */
-const SCRIPT_VERSION = "2026-12-05.r31";
+const SCRIPT_VERSION = "2026-12-05.r32";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
-  const ARG_DEFAULTS = { HideShortDrama: true, HideVipTab: false, HideGoods: true };
+  const ARG_DEFAULTS = { HideShortDrama: true, HideVipTab: false, HideGoods: true, HideVipToday: false };
   function readArguments() {
     if (typeof $argument === "object" && $argument !== null) return $argument;
     if (typeof $argument === "string" && $argument.trim()) {
@@ -69,7 +74,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 只删 VIP 页「即将上映」与头卡推广，不再改动 calendar_date 内部结构。
   // 2026-12-05：移出 "calendar_date"（完整保留月历与月份卡内剧集日程，不再改动其内部），
   // 改补 "VipH5Card" 以在 page_offset=0 捕获并移除内嵌推广 H5 模块（h5cell / exclusive-center）。
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "vip_today", "VIPBenefitsHeadInfoCard", "VipH5Card", "calendar_date"].concat(DROP_MODULES);
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "vip_today", "VIPBenefitsHeadInfoCard", "VipH5Card"].concat(DROP_MODULES);
   const DROP = {};
 
   function utf8(s) {
@@ -654,11 +659,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   }
   const PC_PAGE = utf8("personal_center_page"), AD_FEED = utf8("pb.AdFeed");
 
-  // ===== VIP 会员页 · 精简（r31）=====
-  // 1. MVL/getPage 响应（page_id=100140）：删除顶层 f3 中的 today（vip_today）、
-  //    h5cell（VipH5Card -> exclusive-center 权益/等级/积分商城 H5 营销区）、
-  //    vip_coming_show（「即将上映」），以及 calendar_date 内无 f1 的独立 Attent 预约卡；
-  //    calendar_date 的日期卡(f2.f6)与月份卡(f2.f5)排播列表与 story（我的会员故事）完整保留。
+  // ===== VIP 会员页 · 精简（r32）=====
+  // 1. MVL/getPage 响应（page_id=100140）：删除顶层 f3 中的 vip_coming_show（「即将上映/预约」）
+  //    与 h5cell（VipH5Card -> exclusive-center 权益/等级/积分商城 H5 营销区）；
+  //    today（vip_today）仅在开启 HideVipToday 时移除，避免 page_offset=0 返回 0 模块导致顶部白块与闪退；
+  //    calendar_date（含 f8 预约配置、日期卡/月份卡片单）与 story（我的会员故事）完整保留。
   // 2. IDCardJ 响应（VIPAreaChannelUN/IDCardJ）：删顶层 f5「小助理」与头卡内
   //    「开JUMP卡去现场」按钮（ad.channel.userinfo.vip）。
   let VIP_MODS;
@@ -672,14 +677,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       jump: utf8("ad.channel.userinfo.vip"),
       aiEnt: utf8("ai_entrance"),
       aiPtag: utf8("ad.channel.ai"),
-      calMod: utf8("calendar_date"),
-      calAttent: utf8("Attent"),
     });
   }
   function dropVipMods(buf) {
     const v = vipMods();
     const hasComing = buf && find(buf, v.coming, 0, buf.length) >= 0;
-    const hasToday = buf && find(buf, v.today, 0, buf.length) >= 0;
+    const hasToday = argEnabled("HideVipToday") && buf && find(buf, v.today, 0, buf.length) >= 0;
     const hasH5 = buf && find(buf, v.h5, 0, buf.length) >= 0 && find(buf, v.exc, 0, buf.length) >= 0;
     if (!hasComing && !hasToday && !hasH5) return buf;
     const vt = parse(buf, 0, buf.length);
@@ -702,58 +705,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
     }
     return ve.size ? (rebuild(buf, 0, buf.length, vt, ve) || buf) : buf;
-  }
-  function vipAttentFix(buf) {
-    const v = vipMods();
-    if (!buf || find(buf, v.calAttent, 0, buf.length) < 0 || find(buf, v.calMod, 0, buf.length) < 0) return buf;
-    const top = parse(buf, 0, buf.length);
-    if (!top) return buf;
-    const edits = new Map();
-    for (const mod of top) {
-      if (mod.f !== 3 || mod.w !== 2 || find(buf, v.calAttent, mod.vs, mod.e) < 0) continue;
-      const mk = parse(buf, mod.vs, mod.e);
-      const nameK = mk && mk.find(k => k.f === 1 && k.w === 2);
-      if (!nameK || find(buf, v.calMod, nameK.vs, nameK.e) < 0) continue;
-      const bodyK = mk.find(k => k.f === 2 && k.w === 2);
-      const bk = bodyK && parse(buf, bodyK.vs, bodyK.e);
-      const f5 = bk && bk.find(k => k.f === 5 && k.w === 2);
-      const f5k = f5 && parse(buf, f5.vs, f5.e);
-      const f1 = f5k && f5k.find(k => k.f === 1 && k.w === 2);
-      const f1k = f1 && parse(buf, f1.vs, f1.e);
-      const f4 = f1k && f1k.find(k => k.f === 4 && k.w === 2);
-      const f4k = f4 && parse(buf, f4.vs, f4.e);
-      const listNode = f4k && f4k.find(k => k.f === 2 && k.w === 2);
-      const cards = listNode && parse(buf, listNode.vs, listNode.e);
-      if (!cards) continue;
-      const cardEdits = new Map();
-      for (const card of cards) {
-        if (card.w !== 2 || find(buf, v.calAttent, card.vs, card.e) < 0) continue;
-        const ck = parse(buf, card.vs, card.e);
-        if (!ck) continue;
-        const dk = ck.find(k => k.f === 1 && k.w === 2);
-        // 仅删无 f1 日期/月份标识的独立 Attent 预约卡；日期卡(YYYY-MM-DD)与月份卡(YYYY-MM)完整保留。
-        if (!dk || dk.e === dk.vs) cardEdits.set(card, DROP);
-      }
-      if (!cardEdits.size) continue;
-      const nlist = rebuild(buf, listNode.vs, listNode.e, cards, cardEdits);
-      if (!nlist) continue;
-      const n4 = new Map(); n4.set(listNode, lenField(2, nlist));
-      const nf4 = rebuild(buf, f4.vs, f4.e, f4k, n4);
-      if (!nf4) continue;
-      const n1 = new Map(); n1.set(f4, lenField(4, nf4));
-      const nf1 = rebuild(buf, f1.vs, f1.e, f1k, n1);
-      if (!nf1) continue;
-      const n5 = new Map(); n5.set(f1, lenField(1, nf1));
-      const nf5 = rebuild(buf, f5.vs, f5.e, f5k, n5);
-      if (!nf5) continue;
-      const nb2 = new Map(); nb2.set(f5, lenField(5, nf5));
-      const nbody = rebuild(buf, bodyK.vs, bodyK.e, bk, nb2);
-      if (!nbody) continue;
-      const nm = new Map(); nm.set(bodyK, lenField(2, nbody));
-      const nmod = rebuild(buf, mod.vs, mod.e, mk, nm);
-      if (nmod) edits.set(mod, lenField(3, nmod));
-    }
-    return edits.size ? (rebuild(buf, 0, buf.length, top, edits) || buf) : buf;
   }
   function stripJumpInCard(b, x) {
     // 递归定位 VIPBenefitsHeadInfoCard Any 的 f2 负载，删除其中的 f4（开JUMP卡去现场）
@@ -834,17 +785,16 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
     }
     const vm = vipMods();
-    const hasVipMod = find(b, vm.coming, s, e) >= 0 || find(b, vm.today, s, e) >= 0 || (find(b, vm.h5, s, e) >= 0 && find(b, vm.exc, s, e) >= 0);
+    const dropToday = argEnabled("HideVipToday") && find(b, vm.today, s, e) >= 0;
+    const hasVipMod = find(b, vm.coming, s, e) >= 0 || dropToday || (find(b, vm.h5, s, e) >= 0 && find(b, vm.exc, s, e) >= 0);
     const hasVipCard = find(b, vm.idCard, s, e) >= 0;
-    const hasVipAttent = find(b, vm.calMod, s, e) >= 0 && find(b, vm.calAttent, s, e) >= 0;
     const rest = clean(b, s, e, 0);
     const applyVip = (buf) => {
-      if (!hasVipMod && !hasVipCard && !hasVipAttent) return buf;
+      if (!hasVipMod && !hasVipCard) return buf;
       const orig = buf || b.subarray(s, e);
       let cur = orig;
       if (hasVipMod) cur = dropVipMods(cur);
       if (hasVipCard) cur = vipIdCardFix(cur);
-      if (hasVipAttent) cur = vipAttentFix(cur);
       return cur === orig ? buf : cur;
     };
     if (!edits.size) return applyVip(rest);

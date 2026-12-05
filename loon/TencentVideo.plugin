@@ -6,8 +6,8 @@
 #!system = iOS,iPadOS
 #!source = 7bfba78f42805f13679cd950b0161fec9fac49ee6cd907c46f9563784912a414, c6c3ff0e9904e80f15cd323c9082878b8b46f030fc455602feb1193aff9e60d1
 #!type = normal
-#!version = 1.6.0
-#!date = 2026-12-05 12:42
+#!version = 1.6.1
+#!date = 2026-12-05 13:01
 #!loon_version = 3.5.1(983)
 #!tag = 腾讯视频
 
@@ -15,6 +15,7 @@
 HideShortDrama = switch,true,tag=[底栏] 隐藏短剧,desc=关闭后显示「短剧」tab
 HideVipTab = switch,false,tag=[底栏] 隐藏会员,desc=打开后隐藏底栏「VIP会员」入口
 HideGoods = switch,true,tag=[底栏] 隐藏好物,desc=关闭后显示「好物」tab
+HideVipToday = switch,false,tag=[VIP] 隐藏TODAY,desc=实验性移除VIP页顶部TODAY卡片（若遇白块或闪退请关闭）
 
 [Rule]
 # 开屏 QUIC 预加载/跟踪主机直接拒绝
@@ -76,7 +77,7 @@ response if ${url} ~= /^https?:\/\/vip\.video\.qq\.com\/rpc\/trpc\.vipcontent\.v
 [Script]
 # tRPC：请求侧破坏广告函数名，响应侧清理 AdFeedInfo / GetTabListRsp / 个人中心 / VIP 页
 request if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.request.js?v=93beeca4") with tag="腾讯视频·请求拦截", timeout=10, requires_body=true, binary_body_mode=true
-response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=c2b44fa8", {${HideShortDrama}, ${HideVipTab}, ${HideGoods}}) with tag="腾讯视频·tRPC净化", timeout=15, requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=e9c140dd", {${HideShortDrama}, ${HideVipTab}, ${HideGoods}, ${HideVipToday}}) with tag="腾讯视频·tRPC净化", timeout=15, requires_body=true, binary_body_mode=true
 
 # JCE：开屏/前贴/中插/暂停/播放提示/青少年弹窗
 response if ${url} ~= /^https?:\/\/iacc\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.config.js?v=8bee1d58") with tag="腾讯视频·JCE净化", timeout=15, requires_body=true, binary_body_mode=true

@@ -11,7 +11,7 @@
 - **前贴/广告服务器**：IPA 标记为 `prerollAdDomain` 的 `lives.l.qq.com` 与 `adServerDomain` 的 `news.l.qq.com` 直拒。
 - **去底栏与简洁模式**：`simple_mode_config` 启用 `tab_bar_cut_enable=1`，`tab_bar_cut_whitelist` 按开关动态计算（底栏 5 位：0=首页、1=短剧、2=VIP会员、3=好物、4=我的；QX 的 `0;2;4` 即隐藏 1/3）。同时保留 `GetTabListRsp` 的 key 字节匹配兜底，不重写剩余字段。
 - **VIP 会员底栏**：`config.ab.qq.com/tab/GetTabToggle` 中 `tab_vip_toggle_enable_viptab_kmm_ios`（及 ipad/harmony 变体）默认保持原生不置 `0`（仅开启 `HideVipTab` 时置 `0`），以确保 `VIPBenefitStoryViewModel`（我的会员故事）和完整 KMM 会员月历正常显示。
-- **VIP 会员页精简**：`getPage` / `getMVLPage`（`page_id=100140`）移除 `h5cell`（`VipH5Card` -> `exclusive-center` 权益/等级/积分商城 H5）、`today`（`vip_today`）、`vip_coming_show`（「即将上映」）与 `calendar_date` 内无日期标识的独立 `Attent` 预约卡，仅完整保留 `calendar_date`（含月份卡「会员大事件」与每日排播片单）及 `story`（「我的会员故事」）；同时清理 `IDCardJ` 的「小助理」与「开JUMP卡去现场」按钮。
+- **VIP 会员页精简**：`getPage` / `getMVLPage`（`page_id=100140`）移除 `h5cell`（`VipH5Card` -> `exclusive-center` 权益/等级/积分商城 H5）与 `vip_coming_show`（「即将上映/预约」），完整保留 `calendar_date`（含 `f8` 预约配置、月份卡「会员大事件」与每日排播片单）及 `story`（「我的会员故事」）；`today`（`vip_today`）由 `HideVipToday` 开关控制（默认关闭，防止 `page_offset=0` 返回 0 个模块引发白块或闪退）；同时清理 `IDCardJ` 的「小助理」与「开JUMP卡去现场」按钮。
 - **播放页 SVIP/特惠/升级按钮 & 灰度开关**：通过插件 `[Rewrite]` 原生 `response.json.jq` / `response.body.replace`（带 `${response.status} == 200` 守卫，放行 `OPTIONS 204` 并完整保留服务端 CORS 头）改写 `vip.video.qq.com` 相关接口及 `rdelivery.qq.com/v1/sdkconfig/get`，无需拉起 JS 引擎。
 - **预鉴权 VIP 推广按钮**：`VideoPreAuthService` 响应内 `PayBgGradientTitleBtn`（`开通SVIP` / `升级SVIP` 按钮，`ptag=ad.page.detail.vipbtn`）按 `right_top` / `right` 位置整体删除，保留 `PayText` 说明文字与重播/退出按钮。
 - **详情页 VIP 营销卡片**：`VideoDetailService` 响应内 `vip_bar_section` 区块（含 `VIPActivityEntry`）整体删除，移除视频下方随视频变化的 SVIP/营销条。
@@ -37,7 +37,8 @@
 - **r28 (2026-12-05)**：曾恢复 `exclusive-center` 请求侧防缓存（后证实非会员故事主因）。
 - **r29 (2026-12-05)**：IPA 与 HAR 定位出 `tab_vip_toggle_enable_viptab_kmm_ios=0` 降级回 VN 容器导致不渲染 `vip_story`，恢复 KMM 默认开关；将纯 JSON/文本改写迁至 `[Rewrite]`，`onTabToggle` 补针串预检与 UA 门控，`indexMarkers` 改单趟扫表。
 - **r30 (2026-12-05)**：在 `page_offset=0` 直接移除 `h5cell` 推广容器并撤回 `vipCalendarFix` 恢复月份卡排播；修复 `[Rewrite]` 中 Loon 不支持的 `!=` 条件语法，改用 `${response.status} == 200`。
-- **r31 (2026-12-05)**：拆分为 `.request.js` / `.config.js` / 主脚本三文件降低冷启动解析体积；VIP 页同步移除 `vip_today` 与独立无日期 `Attent` 预约卡；插件 `[Rule]` 补齐全部 MitM 域 QUIC/UDP443 与常见遥测主机 `REJECT`，`Alt-Svc` 改 `/^.+$/`，脚本规则补充显式 `timeout`。
+- **r31 (2026-12-05)**：拆分为 `.request.js` / `.config.js` / 主脚本三文件降低冷启动解析体积；插件 `[Rule]` 补齐全部 MitM 域 QUIC/UDP443 与常见遥测主机 `REJECT`，`Alt-Svc` 改 `/^.+$/`，脚本规则补充显式 `timeout`。
+- **r32 (2026-12-05)**：修复 VIP 页闪退：移除会删除 `VIPCalendarInfo.f8`（`Attent` 配置字段）的 `vipAttentFix`（完整保护 `calendar_date`），并将 `today`（`vip_today`）移除改为独立开关 `HideVipToday`（默认 `false`），避免 `page_offset=0` 返回空模块触发顶部白块与闪退。
 
 ## 底栏开关
 
