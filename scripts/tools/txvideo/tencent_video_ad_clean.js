@@ -1,8 +1,23 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r24
+ * 版本: 2026-12-05.r26
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r26 (2026-12-05)：隐藏顶部「会员积分享好礼」H5 区块。
+ *   该区块是 film.video.qq.com/x/welfare-new/ 的 H5（含「积分兑」tab），
+ *   标题「会员积分享好礼」是客户端写死、协议删不掉，但整个区块是 H5 容器，
+ *   注入 CSS 隐藏即可。精确匹配 /x/welfare-new/ 路径，不碰 exclusive-center
+ *   （月历+观影故事的 H5）—— 这是 r18 白屏的教训：域名级注入会误伤正文。
+ *
+ * r25 (2026-12-05)：月历内营销位精简 —— 删日期卡/月份卡内的营销条目。
+ *   月历(calendar_date)内部卡片分三类，只删营销字段、保留日期格子：
+ *     ① 日期卡(f1="2026-12-02")：删 f2.f6（首播/追剧/年卡抽券/去预约），保留日期数字
+ *     ② 月份卡(f1="2026-12")：删 f2.f5（推荐流）+ f2.f6，保留标题/配色
+ *     ③ 预约卡(无f1+Attent)：整卡删
+ *   效果：月历变短，排在后面的 story（会员故事/观影人格）自然浮上来。
+ *   关键坑：日期卡内部也有「去预约」按钮(含 Attent)，预约卡判定必须「无 f1」+Attent
+ *   同时满足，否则误删日期卡。实测 82542B→34201B，19 项 0 失败，六份 HAR 2039 帧 0 错误。
  *
  * r24 (2026-12-05)：清空 level_infos / full_level_infos —— 删顶部「会员等级权益」整块。
  *   用户截图顶部的「V1 会员等级权益 V8」横条 + 吃喝玩乐 banner + 距升级 +
@@ -148,7 +163,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r24";
+const SCRIPT_VERSION = "2026-12-05.r26";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -216,7 +231,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 只补这一个具体名字，不恢复过宽的 "_ad"。
   // 2026-12-04：用 "vip_coming_show" / "VIPBenefitsHeadInfoCard" 替代 "calendar_date"，
   // 只删 VIP 页「即将上映」与头卡推广，不再改动 calendar_date 内部结构。
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "VIPBenefitsHeadInfoCard"].concat(DROP_MODULES);
+  // 2026-12-05：补 "calendar_date" —— r25 月历内营销位精简的触发标记。
+  // 日历卡响应里除了 calendar_date / story 没有其它 MARKERS 标记，不补的话
+  // hasAnyMarker 预检直接放行，vipCalendarFix 永不执行（r15 失效根因）。
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "VIPBenefitsHeadInfoCard", "calendar_date"].concat(DROP_MODULES);
   const BLOCK_FUNCS = [
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashPreload",
     "/trpc.business_splash.ad_ssp_splash.splashService/GetSplashRealtimePoll",
@@ -902,6 +920,126 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return ve.size ? (rebuild(buf, 0, buf.length, vt, ve) || buf) : buf;
   }
 
+  // ===== VIP 会员页 · 月历内营销位精简（r25）=====
+  // 目标：删掉 calendar_date 模块内部卡片的营销/预约条目，让月历变短，
+  // 使排在后面的 story（「我的会员故事」）自然浮上来。
+  //
+  // 结构（9.04.46 与 9.04.66 实测一致，112_ HAR 复核）：
+  //   顶层 f3(calendar_date) → f2 → f5 → f1 → f4 → f2（卡片列表）
+  //   卡片分三类（按 f1 标识）：
+  //     ① 日期卡  f1="2026-12-01"（24 张）：f2.f6 = 营销条目（首播/追剧/年卡抽券），
+  //        删 f2.f6；保留 f2.f2/f3/f7/f8/f9（日期数字、配色、calendar_btn、
+  //        schedule_list 元信息）→ 日期格子本体不动。
+  //     ② 月份卡  f1="2026-12"（3 张）：f2 下挂 19~22 条 f5（首播/你在追的更新）
+  //        + f6（预约提示文案），全删；保留标题（腾讯视频会员月历/会员大事件）与配色。
+  //     ③ 预约卡  无 f1、内部 Attent 类型：整卡删（一键预约/已预约/取消预约）。
+  //   story 模块（f1="story"）不在本函数处理范围，原样保留。
+  //
+  // 与 r15 的区别：r15 曾把整个 calendar_date 删空导致闪退。这里只删卡片内部的
+  // 明确营销字段（f6 营销条目 / f5 推荐流 / Attent 预约卡），不动卡片骨架。
+  const CAL_MOD = utf8("calendar_date");
+  const CAL_HEAD = utf8("腾讯视频会员月历");
+  const CAL_EVENT = utf8("会员大事件");
+  const CAL_ATTENT = utf8("com.tencent.qqlive.protocol.pb.Attent");
+  function vipCalendarFix(buf) {
+    if (!buf || find(buf, CAL_MOD, 0, buf.length) < 0) return buf;
+    const top = parse(buf, 0, buf.length);
+    if (!top) return buf;
+    const edits = new Map();
+    for (const mod of top) {
+      if (mod.f !== 3 || mod.w !== 2) continue;
+      const mk = parse(buf, mod.vs, mod.e);
+      if (!mk) continue;
+      const nameK = mk.find(k => k.f === 1 && k.w === 2);
+      if (!nameK || find(buf, CAL_MOD, nameK.vs, nameK.e) < 0) continue;
+
+      const bodyK = mk.find(k => k.f === 2 && k.w === 2);
+      if (!bodyK) continue;
+      const bk = parse(buf, bodyK.vs, bodyK.e);
+      if (!bk) continue;
+      const f5 = bk.find(k => k.f === 5 && k.w === 2);
+      if (!f5) continue;
+      const f5k = parse(buf, f5.vs, f5.e);
+      if (!f5k) continue;
+      const f1 = f5k.find(k => k.f === 1 && k.w === 2);
+      if (!f1) continue;
+      const f1k = parse(buf, f1.vs, f1.e);
+      if (!f1k) continue;
+      const f4 = f1k.find(k => k.f === 4 && k.w === 2);
+      if (!f4) continue;
+      const f4k = parse(buf, f4.vs, f4.e);
+      if (!f4k) continue;
+      const listNode = f4k.find(k => k.f === 2 && k.w === 2);
+      if (!listNode) continue;
+      const cards = parse(buf, listNode.vs, listNode.e);
+      if (!cards) continue;
+
+      const cardEdits = new Map();
+      for (const card of cards) {
+        if (card.w !== 2) continue;
+        const ck = parse(buf, card.vs, card.e);
+        if (!ck) continue;
+        const dk = ck.find(k => k.f === 1 && k.w === 2);
+        const ds = dk ? text(buf, dk.vs, dk.e) : null;
+
+        // ③ 预约卡：无 f1 日期标识 + 内部 Attent 类型 → 整卡删。
+        //    注意：日期卡内部也有「去预约」按钮（同样含 Attent 字符串），
+        //    所以必须同时满足「无日期标识」才删，否则会误删日期卡。
+        if (!ds && find(buf, CAL_ATTENT, card.vs, card.e) >= 0) {
+          cardEdits.set(card, DROP);
+          continue;
+        }
+        if (!ds) continue;
+        const f2 = ck.find(k => k.f === 2 && k.w === 2);
+        if (!f2) continue;
+        const f2k = parse(buf, f2.vs, f2.e);
+        if (!f2k) continue;
+
+        const inner = new Map();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
+          // ① 日期卡：删 f2.f6（营销条目），保留日期格子
+          for (const k of f2k) if (k.f === 6 && k.w === 2) inner.set(k, DROP);
+        } else if (/^\d{4}-\d{2}$/.test(ds)) {
+          // ② 月份卡：删 f2.f5（推荐流条目）+ f2.f6（预约提示）
+          const isHeader = find(buf, CAL_HEAD, f2.vs, f2.e) >= 0 || find(buf, CAL_EVENT, f2.vs, f2.e) >= 0;
+          if (isHeader) {
+            for (const k of f2k) {
+              if (k.f === 5 && k.w === 2) inner.set(k, DROP);
+              if (k.f === 6 && k.w === 2) inner.set(k, DROP);
+            }
+          }
+        }
+        if (!inner.size) continue;
+        const nb = rebuild(buf, f2.vs, f2.e, f2k, inner);
+        if (!nb) continue;
+        const ce = new Map();
+        ce.set(f2, lenField(2, nb));
+        const ncard = rebuild(buf, card.vs, card.e, ck, ce);
+        if (ncard) cardEdits.set(card, lenField(card.f, ncard));
+      }
+      if (!cardEdits.size) continue;
+
+      const nlist = rebuild(buf, listNode.vs, listNode.e, cards, cardEdits);
+      if (!nlist) continue;
+      const n4 = new Map(); n4.set(listNode, lenField(2, nlist));
+      const nf4 = rebuild(buf, f4.vs, f4.e, f4k, n4);
+      if (!nf4) continue;
+      const n1 = new Map(); n1.set(f4, lenField(4, nf4));
+      const nf1 = rebuild(buf, f1.vs, f1.e, f1k, n1);
+      if (!nf1) continue;
+      const n5 = new Map(); n5.set(f1, lenField(1, nf1));
+      const nf5 = rebuild(buf, f5.vs, f5.e, f5k, n5);
+      if (!nf5) continue;
+      const nb2 = new Map(); nb2.set(f5, lenField(5, nf5));
+      const nbody = rebuild(buf, bodyK.vs, bodyK.e, bk, nb2);
+      if (!nbody) continue;
+      const nm = new Map(); nm.set(bodyK, lenField(2, nbody));
+      const nmod = rebuild(buf, mod.vs, mod.e, mk, nm);
+      if (nmod) edits.set(mod, lenField(3, nmod));
+    }
+    return edits.size ? (rebuild(buf, 0, buf.length, top, edits) || buf) : buf;
+  }
+
   function transform(b, s, e) {
     const top = parse(b, s, e);
     if (!top) return null;
@@ -931,13 +1069,15 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     const hasVipComing = find(b, VIP_DROP_MOD, s, e) >= 0;
     const hasVipCard = find(b, VIP_ID_CARD, s, e) >= 0;
+    const hasCalendar = find(b, CAL_MOD, s, e) >= 0;
     const rest = clean(b, s, e, 0);
     const applyVip = (buf) => {
-      if (!hasVipComing && !hasVipCard) return buf;
+      if (!hasVipComing && !hasVipCard && !hasCalendar) return buf;
       const orig = buf || b.subarray(s, e);
       let cur = orig;
       if (hasVipComing) cur = dropVipComingShow(cur);
       if (hasVipCard) cur = vipIdCardFix(cur);
+      if (hasCalendar) cur = vipCalendarFix(cur);
       return cur === orig ? buf : cur;
     };
     if (!edits.size) return applyVip(rest);
@@ -1543,14 +1683,26 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done(o ? textResult(o, $response.headers) : {});
         return;
       }
-      // r20 (2026-12-05)：删除 r18 的 film.video.qq.com H5 CSS 注入。
+      // r26 (2026-12-05)：只隐藏 welfare-new 这个「会员积分享好礼」H5 区块。
+      // 与 r18 的区别：r18 对 film.video.qq.com 整个域注入 CSS，把月历/观影故事
+      // 的 exclusive-center H5 也一起藏了 → 白屏。这次精确匹配 /x/welfare-new/ 路径，
+      // 只藏顶部「会员积分享好礼 / 积分兑」区块，不碰 exclusive-center。
+      if (host === "film.video.qq.com" && /\/x\/welfare-new\//i.test(url)) {
+        const html = typeof $response.body === "string" ? $response.body : (b ? utf8Decode(inputGzip ? gunzip(b) : b) : "");
+        if (html && /<\/head>/i.test(html) && !html.includes('id="txv-welfare-hide"')) {
+          const style = '<style id="txv-welfare-hide">html,body{height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;margin:0!important;padding:0!important;background:transparent!important}#app{display:none!important}</style>';
+          $done(textResult(html.replace(/<\/head>/i, style + "</head>"), $response.headers));
+          return;
+        }
+        $done({});
+        return;
+      }
+      // r20 (2026-12-05)：删除 r18 的 film.video.qq.com 整体 H5 CSS 注入。
       // 白屏实锤：VIP 页「领权益」tab 的正文（含会员月历/观影报告）本身就是
       // film.video.qq.com 的 H5 页面渲染的，URL 不一定带 hidetitlebar=1。
       // r18 把 html/body/#app/main.main 全部 height:0 + 子节点 display:none，
       // 命中即整页黑屏 —— 用户截图（V 头图正常、下方全黑）就是这个 CSS 的效果。
-      // 「偶发只留日历+观影」是 URL 恰好带 hidetitlebar=1 跳过注入的那次。
-      // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
-      // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
+      // 现在只保留 welfare-new 的精准隐藏（见上），exclusive-center 一律不碰。
       if (host === "vip.video.qq.com") {
         // r21 修：vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放在
         // $response.body（UTF-8 字符串），bodyBytes 为 null。若走 pickBytes，
