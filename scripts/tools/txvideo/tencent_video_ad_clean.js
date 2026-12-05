@@ -1,8 +1,13 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r22
+ * 版本: 2026-12-05.r23
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r23 (2026-12-05)：删 VMall 积分兑好礼区（整块积分商城营销）。
+ *   VMall 顶层 {title:'积分兑好礼', shelf_title:'今日兑换好物推荐', more_url,
+ *   operations[2](积分赢好礼/公益捐), products[10](兑换好物)} —— 整块是积分商城营销，
+ *   连同标题一起清空，返回 {}。实测 3616B → {}。
  *
  * r22 (2026-12-05)：修 r21 权益精简在真机不生效（body 形态 bug）。
  *   vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放 $response.body（UTF-8 字符串）、
@@ -136,7 +141,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r22";
+const SCRIPT_VERSION = "2026-12-05.r23";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1394,6 +1399,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       if (Array.isArray(o.welfare_benefits) && o.welfare_benefits.length) { o.welfare_benefits = []; changed = true; }
     } else if (/\/SKUBenefits(?:\?|$)/i.test(url)) {
       if (Array.isArray(o.modules) && o.modules.length) { o.modules = []; changed = true; }
+    } else if (/\/VMall(?:\?|$)/i.test(url)) {
+      // 积分兑好礼区：顶层 {title:'积分兑好礼', shelf_title:'今日兑换好物推荐',
+      //   more_url, operations[2](积分赢好礼/公益捐), products[10](兑换好物)}。
+      //   整块是积分商城营销，连同标题一起删。返回空对象最干净，
+      //   客户端找不到 title/operations 就不会渲染这个区块。
+      if (Object.keys(o).length) { o = {}; changed = true; }
     } else {
       return null;   // 其它 vip.video 接口不动
     }
