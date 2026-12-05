@@ -6,8 +6,8 @@
 #!system = iOS,iPadOS
 #!source = 7bfba78f42805f13679cd950b0161fec9fac49ee6cd907c46f9563784912a414, c6c3ff0e9904e80f15cd323c9082878b8b46f030fc455602feb1193aff9e60d1
 #!type = normal
-#!version = 1.6.1
-#!date = 2026-12-05 13:03
+#!version = 1.6.2
+#!date = 2026-12-05 13:50
 #!loon_version = 3.5.1(983)
 #!tag = 腾讯视频
 
@@ -77,7 +77,7 @@ response if ${url} ~= /^https?:\/\/vip\.video\.qq\.com\/rpc\/trpc\.vipcontent\.v
 [Script]
 # tRPC：请求侧破坏广告函数名，响应侧清理 AdFeedInfo / GetTabListRsp / 个人中心 / VIP 页
 request if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.request.js?v=93beeca4") with tag="腾讯视频·请求拦截", timeout=10, requires_body=true, binary_body_mode=true
-response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=e9c140dd", {${HideShortDrama}, ${HideVipTab}, ${HideGoods}, ${HideVipToday}}) with tag="腾讯视频·tRPC净化", timeout=15, requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=8277404e", {${HideShortDrama}, ${HideVipTab}, ${HideGoods}, ${HideVipToday}}) with tag="腾讯视频·tRPC净化", timeout=15, requires_body=true, binary_body_mode=true
 
 # JCE：开屏/前贴/中插/暂停/播放提示/青少年弹窗
 response if ${url} ~= /^https?:\/\/iacc\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.config.js?v=8bee1d58") with tag="腾讯视频·JCE净化", timeout=15, requires_body=true, binary_body_mode=true

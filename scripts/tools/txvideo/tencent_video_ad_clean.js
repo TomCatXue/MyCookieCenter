@@ -1,7 +1,14 @@
 /**
  * 腾讯视频 · 全量广告净化（tRPC 响应与 VIP 页主脚本）
- * 版本: 2026-12-05.r32
+ * 版本: 2026-12-05.r33
  * 协议: tRPC / protobuf / gzip
+ *
+ * r33 (2026-12-05)：删底栏「短视频」频道 tab（9.04.66 KMM 新架构）。
+ *   底栏 tab 已不再由 GetTabListRsp / simple_mode_config 控制，改由
+ *   PBChannelListResponse（40700B）频道列表渲染。新增 dropChannelTab：
+ *   删 channelId=120121（短视频）频道项，保留首页/NBA/短剧/X剧场等其余 47 项。
+ *   好物是 vmall H5 独立 tab，不走频道列表，待单独处理。
+ *   实测 40700B→39929B，8 项检查 0 失败，八份 HAR 2560 帧 0 错误。
  *
  * r32 (2026-12-05)：修复进入 VIP 页后续次顶部白块及闪退（v1.6.0 回归）：
  *   1. 移除 vipAttentFix：calendar_date 内无 f1 的 Attent 字段实为 VIPCalendarInfo.f8
@@ -13,7 +20,7 @@
  *      默认保留 today + 移除 h5cell / vip_coming_show；如需测试仅留日历+故事可手动开启开关。
  *   完整变更历史归档于同目录 README.md。
  */
-const SCRIPT_VERSION = "2026-12-05.r32";
+const SCRIPT_VERSION = "2026-12-05.r33";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -74,7 +81,9 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 只删 VIP 页「即将上映」与头卡推广，不再改动 calendar_date 内部结构。
   // 2026-12-05：移出 "calendar_date"（完整保留月历与月份卡内剧集日程，不再改动其内部），
   // 改补 "VipH5Card" 以在 page_offset=0 捕获并移除内嵌推广 H5 模块（h5cell / exclusive-center）。
-  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "vip_today", "VIPBenefitsHeadInfoCard", "VipH5Card"].concat(DROP_MODULES);
+  // 2026-12-05：补 "PBChannelListResponse" —— r33 底栏频道 tab 精简的触发标记。
+  // 9.04.66 底栏 tab 由 PBChannelListResponse 渲染，删「短视频」(120121) 需命中它。
+  const MARKERS = ["AdFeedInfo", "AdResponseInfo", "InnerAd", "LoadingConfig", "PreloadResourceInfo", "GetTabListRsp", "teenager_popup_ctrl", "PayBgGradientTitleBtn", "VIPActivityEntry", "outerPaster", "mission_center_ad_video_card", "vip_coming_show", "vip_today", "VIPBenefitsHeadInfoCard", "VipH5Card", "PBChannelListResponse"].concat(DROP_MODULES);
   const DROP = {};
 
   function utf8(s) {
@@ -757,6 +766,68 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return ve.size ? (rebuild(buf, 0, buf.length, vt, ve) || buf) : buf;
   }
 
+  // ===== 底栏频道 tab 精简（r33，9.04.66 KMM 新架构）=====
+  // 9.04.66 底栏 tab 不再由 GetTabListRsp / simple_mode_config 控制，改由
+  // PBChannelListResponse（i.video.qq.com，40700B）的频道列表渲染。
+  // 结构：顶层 f1 → f2 → f1 → f15 → f2（频道项列表），每个频道项是 f1，
+  //   频道项内 f1=str(title)、f2=str(channelId)。
+  // 用户要删「短视频」(channelId=120121)。好物是 vmall H5 独立 tab，不走这里。
+  const DROP_CHANNEL_IDS = ["120121"];  // 短视频
+  function dropChannelTab(buf) {
+    if (!buf) return buf;
+    const target = DROP_CHANNEL_IDS.some(id => find(buf, utf8(id), 0, buf.length) >= 0);
+    if (!target) return buf;
+    const top = parse(buf, 0, buf.length);
+    if (!top) return buf;
+    const edits = new Map();
+    for (const x of top) {
+      if (x.f !== 1 || x.w !== 2) continue;   // PBChannelListResponse 的主体
+      const k1 = parse(buf, x.vs, x.e);
+      if (!k1) continue;
+      const f2 = k1.find(k => k.f === 2 && k.w === 2);
+      if (!f2) continue;
+      const k2 = parse(buf, f2.vs, f2.e);
+      if (!k2) continue;
+      const f1b = k2.find(k => k.f === 1 && k.w === 2);
+      if (!f1b) continue;
+      const k1b = parse(buf, f1b.vs, f1b.e);
+      if (!k1b) continue;
+      const f15 = k1b.find(k => k.f === 15 && k.w === 2);
+      if (!f15) continue;
+      const k15 = parse(buf, f15.vs, f15.e);
+      if (!k15) continue;
+      const f2c = k15.find(k => k.f === 2 && k.w === 2);
+      if (!f2c) continue;
+      const chans = parse(buf, f2c.vs, f2c.e);
+      if (!chans) continue;
+
+      const chanEdits = new Map();
+      for (const ch of chans) {
+        if (ch.f !== 1 || ch.w !== 2) continue;
+        const ck = parse(buf, ch.vs, ch.e);
+        if (!ck) continue;
+        const cid = ck.find(k => k.f === 2 && k.w === 2);
+        if (!cid) continue;
+        const idStr = text(buf, cid.vs, cid.e);
+        if (idStr && DROP_CHANNEL_IDS.indexOf(idStr) >= 0) chanEdits.set(ch, DROP);
+      }
+      if (!chanEdits.size) continue;
+      const nlist = rebuild(buf, f2c.vs, f2c.e, chans, chanEdits);
+      if (!nlist) continue;
+      // 逐层回写
+      const e15 = new Map(); e15.set(f2c, lenField(2, nlist));
+      const n15 = rebuild(buf, f15.vs, f15.e, k15, e15);
+      const e1b = new Map(); e1b.set(f15, lenField(15, n15));
+      const n1b = rebuild(buf, f1b.vs, f1b.e, k1b, e1b);
+      const e2 = new Map(); e2.set(f1b, lenField(1, n1b));
+      const n2 = rebuild(buf, f2.vs, f2.e, k2, e2);
+      const e1 = new Map(); e1.set(f2, lenField(2, n2));
+      const n1 = rebuild(buf, x.vs, x.e, k1, e1);
+      edits.set(x, lenField(1, n1));
+    }
+    return edits.size ? (rebuild(buf, 0, buf.length, top, edits) || buf) : buf;
+  }
+
   function transform(b, s, e) {
     const top = parse(b, s, e);
     if (!top) return null;
@@ -788,13 +859,15 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const dropToday = argEnabled("HideVipToday") && find(b, vm.today, s, e) >= 0;
     const hasVipMod = find(b, vm.coming, s, e) >= 0 || dropToday || (find(b, vm.h5, s, e) >= 0 && find(b, vm.exc, s, e) >= 0);
     const hasVipCard = find(b, vm.idCard, s, e) >= 0;
+    const hasChannelTab = DROP_CHANNEL_IDS.some(id => find(b, utf8(id), s, e) >= 0);
     const rest = clean(b, s, e, 0);
     const applyVip = (buf) => {
-      if (!hasVipMod && !hasVipCard) return buf;
+      if (!hasVipMod && !hasVipCard && !hasChannelTab) return buf;
       const orig = buf || b.subarray(s, e);
       let cur = orig;
       if (hasVipMod) cur = dropVipMods(cur);
       if (hasVipCard) cur = vipIdCardFix(cur);
+      if (hasChannelTab) cur = dropChannelTab(cur);
       return cur === orig ? buf : cur;
     };
     if (!edits.size) return applyVip(rest);
