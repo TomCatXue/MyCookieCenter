@@ -1,8 +1,18 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r20
+ * 版本: 2026-12-05.r21
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r21 (2026-12-05)：VIP 会员页权益营销精简（第一步，安全版）。
+ *   只清空 vip.video.qq.com 两个**独立 JSON 接口**的营销列表，不碰日历卡：
+ *   LevelBenefits 顶层 {vip_level,v_score,is_vip,level_infos,level_benefits,
+ *     welfare_benefits,full_level_infos} → 清空 level_benefits(8张权益卡)与
+ *     welfare_benefits(滴滴出行福利)，保留身份字段与等级信息，避免等级错乱/闪退。
+ *   SKUBenefits 顶层 {modules} → 清空 modules（权益超丰富/全屏通/大屏通营销）。
+ *   清空策略：保留字段本身、只把列表置 []，客户端解析结构完整只是不渲染。
+ *   实测 107_ HAR：LevelBenefits 268343→252373B，SKUBenefits 30022→14B。
+ *   「首播/追剧/开SVIP年卡」在 i.video 的日历卡内，与月历同卡，属第二步高风险活。
  *
  * r20 (2026-12-05)：修复 VIP 页整页黑屏（r18 H5 注入的副作用，用户截图实锤）。
  *   症状：底栏正常 3-tab，但 VIP「领权益」tab 大多数时候整页空白（黑），
@@ -119,7 +129,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r20";
+const SCRIPT_VERSION = "2026-12-05.r21";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1342,6 +1352,47 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return gz ? gzip(out) : out;
   }
 
+  // ===== VIP 会员页权益接口精简（r21）=====
+  // 两个接口都是纯 JSON，走 vip.video.qq.com/rpc/... 独立路径，与日历卡无关：
+  //   LevelBenefits (268KB)：顶层 {vip_level,v_score,is_vip,level_infos,
+  //     level_benefits,welfare_benefits,full_level_infos}。
+  //     level_benefits[8] = 各等级营销权益卡（腾讯星光大赏专属报名/ V力值/内容提前看
+  //     /ima存储特权/积分商城/观影特权/生日特权/抢先观影），welfare_benefits[1]
+  //     = 滴滴出行福利。用户要留「月历+观影报告」，这些营销权益卡全部清空。
+  //     但 vip_level / v_score / is_vip / level_infos / full_level_infos 是
+  //     会员身份与等级信息，**保留**，否则 VIP 页头部等级错乱甚至闪退。
+  //   SKUBenefits (30KB)：顶层 {modules:[...]}，modules 是纯权益营销（「权益超丰富
+  //     /全屏通/大屏通/优惠券」），整体置空即可。
+  //
+  //   清空策略：保留顶层字段，只把营销列表置 []，不删字段本身 ——
+  //   这样客户端解析结构完整，只是列表为空 → 不渲染营销区，也不报字段缺失。
+  function onVipBenefits(raw, url) {
+    let s = null;
+    if (typeof raw === "string") s = raw;
+    else {
+      const b = toU8(raw);
+      if (!b) return null;
+      const d = isGzip(b) ? gunzip(b) : b;
+      if (!d) return null;
+      s = utf8Decode(d);
+    }
+    if (!s) return null;
+    let o;
+    try { o = JSON.parse(s); } catch (x) { return null; }
+    if (!o || typeof o !== "object" || Array.isArray(o)) return null;
+
+    let changed = false;
+    if (/\/LevelBenefits(?:\?|$)/i.test(url)) {
+      if (Array.isArray(o.level_benefits) && o.level_benefits.length) { o.level_benefits = []; changed = true; }
+      if (Array.isArray(o.welfare_benefits) && o.welfare_benefits.length) { o.welfare_benefits = []; changed = true; }
+    } else if (/\/SKUBenefits(?:\?|$)/i.test(url)) {
+      if (Array.isArray(o.modules) && o.modules.length) { o.modules = []; changed = true; }
+    } else {
+      return null;   // 其它 vip.video 接口不动
+    }
+    return changed ? JSON.stringify(o) : null;
+  }
+
   function isGzip(u8) {
     return !!u8 && u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b && u8[2] === 8;
   }
@@ -1469,6 +1520,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       // 「偶发只留日历+观影」是 URL 恰好带 hidetitlebar=1 跳过注入的那次。
       // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
       // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
+      if (host === "vip.video.qq.com") {
+        const r = b && b.length ? onVipBenefits(b, url) : null;
+        $done(r ? textResult(r, $response.headers) : {});
+        return;
+      }
       $done({});
     } catch (e) {
       console.log("txvideo-loon: " + e);
