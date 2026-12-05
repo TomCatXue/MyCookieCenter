@@ -1,8 +1,15 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r21
+ * 版本: 2026-12-05.r22
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r22 (2026-12-05)：修 r21 权益精简在真机不生效（body 形态 bug）。
+ *   vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放 $response.body（UTF-8 字符串）、
+ *   bodyBytes=null。r21 走 pickBytes→toU8 用 latin1 逐字节转换，中文多字节被拆坏，
+ *   JSON.parse 失败返回 null → 营销列表没清。实测 111_ HAR level_benefits 仍是 8。
+ *   修法：vip.video.qq.com 分支优先直接取 $response.body 字符串，仅非字符串才
+ *   回退字节解码。实测 LevelBenefits 268343→252373B、level_benefits 8→0。
  *
  * r21 (2026-12-05)：VIP 会员页权益营销精简（第一步，安全版）。
  *   只清空 vip.video.qq.com 两个**独立 JSON 接口**的营销列表，不碰日历卡：
@@ -129,7 +136,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r21";
+const SCRIPT_VERSION = "2026-12-05.r22";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1521,7 +1528,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
       // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
       if (host === "vip.video.qq.com") {
-        const r = b && b.length ? onVipBenefits(b, url) : null;
+        // r21 修：vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放在
+        // $response.body（UTF-8 字符串），bodyBytes 为 null。若走 pickBytes，
+        // toU8 会用 latin1 逐字节转换，中文多字节被拆坏 → JSON.parse 失败。
+        // 所以这里优先直接取字符串，仅当 body 不是字符串时才回退字节解码。
+        const s = typeof $response.body === "string" ? $response.body : (b ? utf8Decode(inputGzip ? gunzip(b) : b) : "");
+        const r = s ? onVipBenefits(s, url) : null;
         $done(r ? textResult(r, $response.headers) : {});
         return;
       }
