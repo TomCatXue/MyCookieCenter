@@ -1,8 +1,20 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-04.r19
+ * 版本: 2026-12-05.r20
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r20 (2026-12-05)：修复 VIP 页整页黑屏（r18 H5 注入的副作用，用户截图实锤）。
+ *   症状：底栏正常 3-tab，但 VIP「领权益」tab 大多数时候整页空白（黑），
+ *   偶尔才出现「只留日历+观影报告」的正常精简效果。
+ *   根因：VIP 页正文（会员月历/观影报告/等级权益）本身就渲染在
+ *   film.video.qq.com 的 H5 里，URL 不一定带 hidetitlebar=1。
+ *   r18 对该域所有「无 hidetitlebar」页面注入 CSS，把 html/body/#app/main.main
+ *   全部 height:0、子节点 display:none —— 命中即整页黑屏。
+ *   「偶尔正常」= 那次 URL 恰好带 hidetitlebar=1 跳过了注入。
+ *   修复：彻底移除 H5 CSS 注入（请求侧保留去缓存的 if-none-match 剥离无害）。
+ *   107_ HAR 复核：两个 getMVLPage（124KB/88KB）均 200 完整、日历卡 23.5KB
+ *   正常含「会员大事件」，白屏不在协议层，纯渲染层问题，与 r20 判断一致。
  *
  * r19 (2026-12-04)：修复 Loon `bodyBytes: null` 时请求/响应脚本静默失效：
  *   1. 新增 pickBytes(msg) 依次尝试 non-empty bodyBytes 与 body。之前写死
@@ -107,7 +119,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-04.r19";
+const SCRIPT_VERSION = "2026-12-05.r20";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1449,16 +1461,14 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done(o ? textResult(o, $response.headers) : {});
         return;
       }
-      if (host === "film.video.qq.com" && !/[?&](?:hidetitlebar=1|story_type=)/i.test(url)) {
-        const html = typeof $response.body === "string" ? $response.body : utf8Decode(b && inputGzip ? gunzip(b) : b);
-        if (html && /<\/head>/i.test(html) && !html.includes('id="txv-vip-clean"')) {
-          const style = '<style id="txv-vip-clean">html,body,#app,main.main{height:0!important;min-height:0!important;max-height:0!important;padding:0!important;margin:0!important;overflow:hidden!important;background:transparent!important}main.main>*{display:none!important}</style>';
-          $done(textResult(html.replace(/<\/head>/i, style + "</head>"), $response.headers));
-          return;
-        }
-        $done({});
-        return;
-      }
+      // r20 (2026-12-05)：删除 r18 的 film.video.qq.com H5 CSS 注入。
+      // 白屏实锤：VIP 页「领权益」tab 的正文（含会员月历/观影报告）本身就是
+      // film.video.qq.com 的 H5 页面渲染的，URL 不一定带 hidetitlebar=1。
+      // r18 把 html/body/#app/main.main 全部 height:0 + 子节点 display:none，
+      // 命中即整页黑屏 —— 用户截图（V 头图正常、下方全黑）就是这个 CSS 的效果。
+      // 「偶发只留日历+观影」是 URL 恰好带 hidetitlebar=1 跳过注入的那次。
+      // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
+      // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
       $done({});
     } catch (e) {
       console.log("txvideo-loon: " + e);
