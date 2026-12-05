@@ -1,8 +1,15 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r23
+ * 版本: 2026-12-05.r24
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r24 (2026-12-05)：清空 level_infos / full_level_infos —— 删顶部「会员等级权益」整块。
+ *   用户截图顶部的「V1 会员等级权益 V8」横条 + 吃喝玩乐 banner + 距升级 +
+ *   「会员积分享好礼」标题，数据源全是 LevelBenefits 的 level_infos / full_level_infos
+ *   （9 个等级，每个带 theme/benefit/权益 list）。清空后顶部整块消失，
+ *   但保留顶层 vip_level/v_score/is_vip（头部等级数字仍在）。
+ *   实测 268343B→126B。月历(calendar_date)在 getMVLPage，与 level_infos 不同接口，不受影响。
  *
  * r23 (2026-12-05)：删 VMall 积分兑好礼区（整块积分商城营销）。
  *   VMall 顶层 {title:'积分兑好礼', shelf_title:'今日兑换好物推荐', more_url,
@@ -141,7 +148,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r23";
+const SCRIPT_VERSION = "2026-12-05.r24";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1397,6 +1404,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (/\/LevelBenefits(?:\?|$)/i.test(url)) {
       if (Array.isArray(o.level_benefits) && o.level_benefits.length) { o.level_benefits = []; changed = true; }
       if (Array.isArray(o.welfare_benefits) && o.welfare_benefits.length) { o.welfare_benefits = []; changed = true; }
+      // r24：清空 level_infos / full_level_infos —— 顶部「会员等级权益」整块
+      // （V1-V8 横条、吃喝玩乐 banner、距升级、积分享好礼）的数据源。
+      // 这是用户截图顶部要删的那块。保留顶层 vip_level / v_score / is_vip，
+      // 头部等级数字仍在，只是 V1-V8 等级条和权益 banner 消失。
+      if (Array.isArray(o.level_infos) && o.level_infos.length) { o.level_infos = []; changed = true; }
+      if (Array.isArray(o.full_level_infos) && o.full_level_infos.length) { o.full_level_infos = []; changed = true; }
     } else if (/\/SKUBenefits(?:\?|$)/i.test(url)) {
       if (Array.isArray(o.modules) && o.modules.length) { o.modules = []; changed = true; }
     } else if (/\/VMall(?:\?|$)/i.test(url)) {
