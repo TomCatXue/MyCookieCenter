@@ -1,16 +1,24 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r28
+ * 版本: 2026-12-05.r29
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
  *
- * r28 (2026-12-05)：恢复 exclusive-center H5 的 request 侧防缓存规则。
- *   会员故事一直不显示的根因：exclusive-center 是 Vite SPA，壳 HTML 加载后
- *   还需动态加载 /assets/index-*.js 才能渲染 story（会员故事/观影人设等复杂卡片）。
- *   r20 删掉插件里 exclusive-center 的 request+response 规则后，SPA 的 JS 走了
- *   坏缓存（304/旧壳），加载不完整 → 会员故事不渲染。月历是 native 模块不受影响。
- *   修复：插件加回 request 规则（脚本 1625 行已有剥 if-none-match 的逻辑，之前是
- *   死代码），强制 JS 每次重新拉取。response 侧不碰（r18 就是 response 注入 CSS 白屏）。
+ * r29 (2026-12-05)：恢复「我的会员故事」+ VIP 页性能优化 + 月历配图误删修复。
+ *   1. 根因实证（IPA 二进制 + 96_~113_ HAR）：vip_story（VIPBenefitStoryViewModel.kt）
+ *      仅在 KMM 原生 VIP 页生效，由 tab_vip_toggle_enable_viptab_kmm_ios 控制；
+ *      c1ac531（r18）无条件将该开关置 0，客户端降级回 VN 旧 ObjC 容器，而
+ *      checkVLCardToggleDisable:（0x107992d00）直接跳过 vip_story（返回 nil）→
+ *      即使服务端下发完整 story（9831B），前端也不请求故事海报、不渲染该模块。
+ *      exclusive-center H5 仅承载二级详情页（?story_type=currentStory），并非主列表。
+ *      修复：恢复 r17 的 HideVipTab 联动策略，默认不破坏 KMM VIP 页开关。
+ *   2. 性能与缓存修复：撤回 r28 的 film.video.qq.com 防缓存（恢复 304 复用与移出 MitM）；
+ *      插件层对 vip.video.qq.com 放行 OPTIONS 预检并改用原生 response.json.jq
+ *      （保留服务端 CORS 头，同时移除 rdelivery 与 VIPAreaChannelRPC 的脚本拉起）。
+ *   3. 脚本热路径优化：onTabToggle 增加针串预检与 UA 门控（HideVipTab=false 时
+ *      跳过解压与解析，消除 211KB GetTabToggle 的 20.8ms 峰值）；indexMarkers 改为
+ *      单趟建表；热路径 utf8() 常量全部提升到模块顶层；loonMain 先做路由/开关判定再取 bytes。
+ *   4. 修复 vipCalendarFix（r25）在月份卡（YYYY-MM）下误删 f2.f6 分享底图，仅删 f2.f5。
  *
  * r27 (2026-12-05)：撤回 r26 的 welfare-new H5 隐藏。
  *   实测 welfare-new 内容是「联通积分兑VIP / 招商银行积分兑换」等运营商/银行合作，
@@ -170,7 +178,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r28";
+const SCRIPT_VERSION = "2026-12-05.r29";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -678,15 +686,40 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     return false;
   }
-  function indexMarkers(b, s, e) {
-    MARK = {}; ALL = [];
+  let INDEX_MAP = null;
+  function buildIndexMap() {
+    INDEX_MAP = new Map();
     for (const m of MARKERS) {
-      const nb = utf8(m), arr = [];
-      for (let p = s; (p = find(b, nb, p, e)) >= 0; p += nb.length) arr.push(p);
-      MARK[m] = arr;
-      ALL = ALL.concat(arr);
+      const nb = utf8(m);
+      if (!nb.length) continue;
+      const head = nb[0];
+      let bucket = INDEX_MAP.get(head);
+      if (!bucket) { bucket = []; INDEX_MAP.set(head, bucket); }
+      bucket.push({ m, nb });
     }
-    ALL.sort((x, y) => x - y);
+    return INDEX_MAP;
+  }
+  function indexMarkers(b, s, e) {
+    const idx = INDEX_MAP || buildIndexMap();
+    MARK = {};
+    for (const m of MARKERS) MARK[m] = [];
+    ALL = [];
+    for (let i = s; i < e; i++) {
+      const bucket = idx.get(b[i]);
+      if (!bucket) continue;
+      for (const item of bucket) {
+        const nb = item.nb, len = nb.length;
+        if (i + len > e) continue;
+        let ok = true;
+        for (let j = 1; j < len; j++) {
+          if (b[i + j] !== nb[j]) { ok = false; break; }
+        }
+        if (ok) {
+          MARK[item.m].push(i);
+          ALL.push(i);
+        }
+      }
+    }
   }
   function inRange(arr, s, e) {
     let lo = 0, hi = arr.length;
@@ -726,6 +759,16 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const w = parse(b, k.vs, k.e);
     return !!w && w.some(z => z.f === 2 && z.w === 2 && anyName(b, z.vs, z.e));
   }
+  const AD_VIP_LOADING = utf8("ad.viploading"), AD_PROMO_TEST = utf8("promotionTest");
+  const PAY_GRADIENT_BTN = utf8("PayBgGradientTitleBtn"), VIP_ACT_ENTRY = utf8("VIPActivityEntry");
+  const PROTO_CARD = utf8("Card");
+  const TAB_KEY_NEEDLES = {
+    smallvideo_entrance: utf8("smallvideo_entrance"),
+    vip_entrance: utf8("vip_entrance"),
+    member_entrance: utf8("member_entrance"),
+    whole_ad_vip_entrance: utf8("whole_ad_vip_entrance"),
+    goods_entrance: utf8("goods_entrance"),
+  };
   function isAdElement(b, x, kids) {
     for (const k of kids) {
       // 2026-12-04 补：加 f3 / f4（Any 实际挂在这两个字段号上，Surge 原版就是 f3||f4）。
@@ -738,8 +781,8 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       // 2026-12-04：LoadingConfig 不能无条件当广告（那是 r13 事故根因：首页白屏）。
       // 但 VIP 播放器的 loading 广告确实用它，判据是「同块出现 ptag=ad. 或 promotionTest 素材」。
       if (t === "LoadingConfig" && has("LoadingConfig", x.vs, x.e)) {
-        if (find(b, utf8("ad.viploading"), x.vs, x.e) >= 0) return true;
-        if (find(b, utf8("promotionTest"), x.vs, x.e) >= 0) return true;
+        if (find(b, AD_VIP_LOADING, x.vs, x.e) >= 0) return true;
+        if (find(b, AD_PROMO_TEST, x.vs, x.e) >= 0) return true;
       }
     }
     const f1 = kids.find(k => k.f === 1 && k.w === 2), f2 = kids.find(k => k.f === 2 && k.w === 2);
@@ -781,10 +824,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const f1 = kids.find(k => k.f === 1 && k.w === 2);
     const name = f1 ? (ascii(b, f1.vs, f1.e) || text(b, f1.vs, f1.e) || "") : "";
     if (!/^(right_top|right)$/.test(name)) return false;
-    return find(b, utf8("PayBgGradientTitleBtn"), x.vs, x.e) >= 0;
+    return find(b, PAY_GRADIENT_BTN, x.vs, x.e) >= 0;
   }
   function isVipBarSection(b, x, kids) {
-    if (find(b, utf8("VIPActivityEntry"), x.vs, x.e) < 0) return false;
+    if (find(b, VIP_ACT_ENTRY, x.vs, x.e) < 0) return false;
     const f4 = kids.find(k => k.f === 4 && k.w === 2);
     const name = f4 ? (ascii(b, f4.vs, f4.e) || "") : "";
     return name === "vip_bar_section" || /_section$/.test(name);
@@ -797,9 +840,9 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     return "";
   }
-  function shouldDropTab(b, it, keys, titles) {
-    for (const key of keys) {
-      if (find(b, utf8(key), it.vs, it.e) >= 0) return true;
+  function shouldDropTab(b, it, keyBytes, titles) {
+    for (const kb of keyBytes) {
+      if (find(b, kb, it.vs, it.e) >= 0) return true;
     }
     const title = tabTitle(b, it);
     for (const t of titles) {
@@ -817,11 +860,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!vf) return null;
     const dropKeys = tabDropKeys(), dropTitles = tabDropTitles();
     if (!dropKeys.length && !dropTitles.length) return null;
+    const keyBytes = dropKeys.map(k => TAB_KEY_NEEDLES[k] || utf8(k));
     const edits = new Map();
     let dropped = 0;
     for (const it of vf) {
       if (it.w !== 2 || (it.f !== 1 && it.f !== 5 && it.f !== 6)) continue;
-      if (shouldDropTab(b, it, dropKeys, dropTitles)) {
+      if (shouldDropTab(b, it, keyBytes, dropTitles)) {
         edits.set(it, DROP);
         dropped++;
       }
@@ -872,7 +916,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     for (const x of vt) {
       if (x.f !== 3 || x.w !== 2) continue;
       if (find(buf, VIP_DROP_MOD, x.vs, x.e) < 0) continue;
-      if (find(buf, TYPE, x.vs, x.e) >= 0 && find(buf, utf8("Card"), x.vs, x.e) >= 0) {
+      if (find(buf, TYPE, x.vs, x.e) >= 0 && find(buf, PROTO_CARD, x.vs, x.e) >= 0) {
         ve.set(x, DROP);
       }
     }
@@ -1007,12 +1051,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
           // ① 日期卡：删 f2.f6（营销条目），保留日期格子
           for (const k of f2k) if (k.f === 6 && k.w === 2) inner.set(k, DROP);
         } else if (/^\d{4}-\d{2}$/.test(ds)) {
-          // ② 月份卡：删 f2.f5（推荐流条目）+ f2.f6（预约提示）
+          // ② 月份卡：删 f2.f5（推荐流条目）；保留 f2.f6（分享底图 PNG 对）与 f2.f7（分享二维码）
           const isHeader = find(buf, CAL_HEAD, f2.vs, f2.e) >= 0 || find(buf, CAL_EVENT, f2.vs, f2.e) >= 0;
           if (isHeader) {
             for (const k of f2k) {
               if (k.f === 5 && k.w === 2) inner.set(k, DROP);
-              if (k.f === 6 && k.w === 2) inner.set(k, DROP);
             }
           }
         }
@@ -1150,6 +1193,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (/promotion_limit_svr\.Limit\/LimitRead/.test(func)) return false;
     return /(?:ad_ssp|video_ad|reward_ad|vip_ad|promotion|splash|GetAds|AdAnchor|GetPauseAd|GetPostAd|GetSlotAdData|GetSearchAdData|GetDownloadAdData|GetPersonalCenterAdData|RewardAd)/i.test(func);
   }
+  const REQ_PAGE_ID = utf8("page_id"), REQ_BOTTOM = utf8("bottom"), REQ_DATA_ID = utf8("data_identifier");
   function onTrpcRequest(raw) {
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
@@ -1157,11 +1201,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!fr) return null;
     const hd = parse(u8, fr.hs, fr.he), fn = hd && hd.find(x => x.f === 7 && x.w === 2);
     const func = fn ? ascii(u8, fn.vs, fn.e) : null;
-    if (func && /\/getNaviPage$/.test(func) && find(u8, utf8("page_id"), fr.he, u8.length) >= 0 && find(u8, utf8("bottom"), fr.he, u8.length) >= 0) {
-      const key = utf8("data_identifier"), kp = find(u8, key, fr.he, u8.length);
+    if (func && /\/getNaviPage$/.test(func) && find(u8, REQ_PAGE_ID, fr.he, u8.length) >= 0 && find(u8, REQ_BOTTOM, fr.he, u8.length) >= 0) {
+      const kp = find(u8, REQ_DATA_ID, fr.he, u8.length);
       if (kp >= 0) {
         const out = u8.slice();
-        let p = kp + key.length;
+        let p = kp + REQ_DATA_ID.length;
         const scanEnd = Math.min(out.length, p + 4);
         while (p < scanEnd && (out[p] < 48 || out[p] > 57)) p++;
         const s = p;
@@ -1332,9 +1376,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     edits.set(m, enc);
     return jRebuild(b, s, e, fs, edits);
   }
+  const JCE_LIVEMSG = utf8("livemsg"), JCE_AD_SPLASH = utf8("ad_splash"), JCE_SPA_DATA = utf8("SpaServerData");
   function fixRollAds(b, s, e) {
     const fs = jFields(b, s, e), l = fs.find(x => x.tag === 2 && x.t === 9);
-    if (!l || jInt(b, l.vs) <= 0 || find(b, utf8("livemsg"), l.vs, l.e) < 0) return null;
+    if (!l || jInt(b, l.vs) <= 0 || find(b, JCE_LIVEMSG, l.vs, l.e) < 0) return null;
     const edits = new Map();
     edits.set(l, concat([new Uint8Array(jHeadEnc(2, 9)), jIntEnc(0, 0)]));
     return jRebuild(b, s, e, fs, edits);
@@ -1348,7 +1393,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const n = jInt(b, VP), ds = VP;
     if (ds + n !== l.e) return null;
     const inner = jFields(b, ds, l.e), list = inner.find(x => x.tag === 0 && x.t === 9);
-    if (!list || jInt(b, list.vs) <= 0 || find(b, utf8("livemsg"), list.vs, list.e) < 0) return null;
+    if (!list || jInt(b, list.vs) <= 0 || find(b, JCE_LIVEMSG, list.vs, list.e) < 0) return null;
     const le = new Map();
     le.set(l, jSimpleList(1, concat([new Uint8Array(jHeadEnc(0, 9)), jIntEnc(0, 0)])));
     const nw = concat([b.subarray(w.s, w.vs), jRebuild(b, w.vs, w.e - 1, ws, le), new Uint8Array([0x0b])]);
@@ -1357,7 +1402,7 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     return jRebuild(b, s, e, fs, edits);
   }
   function fixSplash(b, s, e) {
-    if (find(b, utf8("ad_splash"), s, e) < 0 && find(b, utf8("SpaServerData"), s, e) < 0) return null;
+    if (find(b, JCE_AD_SPLASH, s, e) < 0 && find(b, JCE_SPA_DATA, s, e) < 0) return null;
     const fs = jFields(b, s, e), edits = new Map();
     for (const x of fs) {
       if ((x.tag === 2 || x.tag === 3 || x.tag === 4) && x.t === 9 && jInt(b, x.vs) > 0) edits.set(x, concat([new Uint8Array(jHeadEnc(x.tag, 9)), jIntEnc(0, 0)]));
@@ -1478,21 +1523,24 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   }
   const VIP_TAB_IMPL_TOGGLES = ["tab_vip_toggle_enable_viptab_kmm_ios", "tab_vip_toggle_enable_viptab_kmm_ipad", "tab_vip_toggle_enable_viptab_kmm_harmony"];
   const VIP_TAB_EXIST_TOGGLES = ["enable_new_home_bottom_tab", "tab_vip_toggle_enable_viptab_h5_channel_kmm_platform", "tab_vip_toggle_enable_viptab_h5_channel_refresh", "tab_vip_toggle_enable_viptab_tec_record"];
+  const VIP_TAB_TOGGLE_NEEDLES = {};
+  for (const k of VIP_TAB_IMPL_TOGGLES.concat(VIP_TAB_EXIST_TOGGLES)) VIP_TAB_TOGGLE_NEEDLES[k] = utf8(k);
   function vipTabToggles() {
-    // 始终关闭 KMM 原生 VIP tab 实现，避免切到 KMM VIP 页闪退；仅存在性开关随 HideVipTab 联动
-    const out = VIP_TAB_IMPL_TOGGLES.slice();
-    if (argEnabled("HideVipTab")) out.push.apply(out, VIP_TAB_EXIST_TOGGLES);
-    return out;
+    // 仅在开启 HideVipTab 时关闭 VIP tab 及其 KMM 实现；默认保持原状以免降级回 VN 容器丢失 vip_story
+    if (!argEnabled("HideVipTab")) return [];
+    return VIP_TAB_IMPL_TOGGLES.concat(VIP_TAB_EXIST_TOGGLES);
   }
   function onTabToggle(raw) {
     const toggles = vipTabToggles();
+    if (!toggles.length) return null;
+    const needles = toggles.map(k => VIP_TAB_TOGGLE_NEEDLES[k]);
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
     const top = parse(u8, 0, u8.length);
     if (!top) return null;
     const edits = new Map();
     for (const x of top) {
-      if (x.f !== 3 || x.w !== 2) continue;
+      if (x.f !== 3 || x.w !== 2 || !needles.some(nb => find(u8, nb, x.vs, x.e) >= 0)) continue;
       const ef = parse(u8, x.vs, x.e);
       if (!ef) continue;
       const kf = ef.find(z => z.f === 1 && z.w === 2);
@@ -1516,59 +1564,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!edits.size) return null;
     const out = rebuild(u8, 0, u8.length, top, edits);
     return gz ? gzip(out) : out;
-  }
-
-  // ===== VIP 会员页权益接口精简（r21）=====
-  // 两个接口都是纯 JSON，走 vip.video.qq.com/rpc/... 独立路径，与日历卡无关：
-  //   LevelBenefits (268KB)：顶层 {vip_level,v_score,is_vip,level_infos,
-  //     level_benefits,welfare_benefits,full_level_infos}。
-  //     level_benefits[8] = 各等级营销权益卡（腾讯星光大赏专属报名/ V力值/内容提前看
-  //     /ima存储特权/积分商城/观影特权/生日特权/抢先观影），welfare_benefits[1]
-  //     = 滴滴出行福利。用户要留「月历+观影报告」，这些营销权益卡全部清空。
-  //     但 vip_level / v_score / is_vip / level_infos / full_level_infos 是
-  //     会员身份与等级信息，**保留**，否则 VIP 页头部等级错乱甚至闪退。
-  //   SKUBenefits (30KB)：顶层 {modules:[...]}，modules 是纯权益营销（「权益超丰富
-  //     /全屏通/大屏通/优惠券」），整体置空即可。
-  //
-  //   清空策略：保留顶层字段，只把营销列表置 []，不删字段本身 ——
-  //   这样客户端解析结构完整，只是列表为空 → 不渲染营销区，也不报字段缺失。
-  function onVipBenefits(raw, url) {
-    let s = null;
-    if (typeof raw === "string") s = raw;
-    else {
-      const b = toU8(raw);
-      if (!b) return null;
-      const d = isGzip(b) ? gunzip(b) : b;
-      if (!d) return null;
-      s = utf8Decode(d);
-    }
-    if (!s) return null;
-    let o;
-    try { o = JSON.parse(s); } catch (x) { return null; }
-    if (!o || typeof o !== "object" || Array.isArray(o)) return null;
-
-    let changed = false;
-    if (/\/LevelBenefits(?:\?|$)/i.test(url)) {
-      if (Array.isArray(o.level_benefits) && o.level_benefits.length) { o.level_benefits = []; changed = true; }
-      if (Array.isArray(o.welfare_benefits) && o.welfare_benefits.length) { o.welfare_benefits = []; changed = true; }
-      // r24：清空 level_infos / full_level_infos —— 顶部「会员等级权益」整块
-      // （V1-V8 横条、吃喝玩乐 banner、距升级、积分享好礼）的数据源。
-      // 这是用户截图顶部要删的那块。保留顶层 vip_level / v_score / is_vip，
-      // 头部等级数字仍在，只是 V1-V8 等级条和权益 banner 消失。
-      if (Array.isArray(o.level_infos) && o.level_infos.length) { o.level_infos = []; changed = true; }
-      if (Array.isArray(o.full_level_infos) && o.full_level_infos.length) { o.full_level_infos = []; changed = true; }
-    } else if (/\/SKUBenefits(?:\?|$)/i.test(url)) {
-      if (Array.isArray(o.modules) && o.modules.length) { o.modules = []; changed = true; }
-    } else if (/\/VMall(?:\?|$)/i.test(url)) {
-      // 积分兑好礼区：顶层 {title:'积分兑好礼', shelf_title:'今日兑换好物推荐',
-      //   more_url, operations[2](积分赢好礼/公益捐), products[10](兑换好物)}。
-      //   整块是积分商城营销，连同标题一起删。返回空对象最干净，
-      //   客户端找不到 title/operations 就不会渲染这个区块。
-      if (Object.keys(o).length) { o = {}; changed = true; }
-    } else {
-      return null;   // 其它 vip.video 接口不动
-    }
-    return changed ? JSON.stringify(o) : null;
   }
 
   function isGzip(u8) {
@@ -1601,15 +1596,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     return { body: out, headers: h };
   }
-  function textResult(body, headers) {
-    const h = copyHeaders(headers);
-    dropHeader(h, "content-encoding");
-    dropHeader(h, "content-length");
-    return { body: body, headers: h };
-  }
-  function utf8Decode(u8) {
-    return u8 && u8.length ? text(u8, 0, u8.length) || "" : "";
-  }
   function loonMain() {
     const url = (typeof $request !== "undefined" && $request && $request.url) || "";
     const host = (url.split("/")[2] || "").split(":")[0];
@@ -1635,19 +1621,18 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
           $done({ body: r, headers: rh });
           return;
         }
-        if (host === "film.video.qq.com" && !/[?&](?:hidetitlebar=1|story_type=)/i.test(url)) {
-          const rh = copyHeaders($request.headers);
-          let changed = false;
-          for (const key of Object.keys(rh)) {
-            const lk = key.toLowerCase();
-            if (lk === "if-none-match" || lk === "if-modified-since") { delete rh[key]; changed = true; }
-          }
-          $done(changed ? { headers: rh } : {});
-          return;
-        }
         $done({});
         return;
       }
+      const path = url.split("?")[0];
+      const isTabVideo = host === "tab.video.qq.com";
+      const isAbHost = host === "config.ab.qq.com" || host === "tconfig.ab.qq.com";
+      const ua = (($request && $request.headers && ($request.headers["user-agent"] || $request.headers["User-Agent"])) || "");
+      const isTxVideoUA = /live4iphone|qqlive|tenvideo/i.test(ua);
+      // 非腾讯视频 UA 直接放行，避免提取 bodyBytes
+      if (isAbHost && !isTxVideoUA) { $done({}); return; }
+      if (isAbHost && path.endsWith("/tab/GetTabToggle") && !vipTabToggles().length) { $done({}); return; }
+
       const b = pickBytes($response);
       const inputGzip = isGzip(b);
       if (!b && host === "i.video.qq.com") {
@@ -1664,50 +1649,14 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
       }
-      // 2026-12-04：config.ab.qq.com 是腾讯通用 AB 域，不限于腾讯视频。
-      // 加 UA 门控，避免改到其它腾讯 App 的 AB 配置。
-      // 2026-12-04：config.ab.qq.com 是腾讯通用 AB 域，需要 UA 门控防止误改其它 App。
-      // 但 tab.video.qq.com 本身就是腾讯视频专属域（实测 UA 有 3 种形态，
-      // 其中 40% 不含 live4iphone），对它加门控会导致本该处理的配置被跳过。
-      const ua = (($request && $request.headers && ($request.headers["user-agent"] || $request.headers["User-Agent"])) || "");
-      const isTxVideoUA = /live4iphone|qqlive|tenvideo/i.test(ua);
-      const isTabVideo = host === "tab.video.qq.com";
-      if ((host === "config.ab.qq.com" || host === "tconfig.ab.qq.com" || isTabVideo) && url.split("?")[0].endsWith("/tab/GetTabRemoteConfig")) {
-        // 只对通用 AB 域做门控；tab.video 是专属域，直接放行
-        if (!isTabVideo && !isTxVideoUA) { $done({}); return; }
+      if ((isAbHost || isTabVideo) && path.endsWith("/tab/GetTabRemoteConfig")) {
         const r = b && b.length ? onAbConfig(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
       }
-      if ((host === "config.ab.qq.com" || host === "tconfig.ab.qq.com") && url.split("?")[0].endsWith("/tab/GetTabToggle")) {
+      if (isAbHost && path.endsWith("/tab/GetTabToggle")) {
         const r = b && b.length ? onTabToggle(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
-        return;
-      }
-      if (host === "rdelivery.qq.com" && url.split("?")[0].endsWith("/v1/sdkconfig/get")) {
-        const s = typeof $response.body === "string" ? $response.body : utf8Decode(b && inputGzip ? gunzip(b) : b);
-        const o = /"tab_gray"\s*:\s*true/.test(s) ? s.replace(/("tab_gray"\s*:\s*)true/, "$1false") : null;
-        $done(o ? textResult(o, $response.headers) : {});
-        return;
-      }
-      // r20 (2026-12-05)：删除 r18 的 film.video.qq.com 整体 H5 CSS 注入。
-      // 白屏实锤：VIP 页「领权益」tab 的正文（含会员月历/观影报告）本身就是
-      // film.video.qq.com 的 H5 页面渲染的，URL 不一定带 hidetitlebar=1。
-      // r18 把 html/body/#app/main.main 全部 height:0 + 子节点 display:none，
-      // 命中即整页黑屏 —— 用户截图（V 头图正常、下方全黑）就是这个 CSS 的效果。
-      // 结论：碰 H5 DOM 的收起方案在 Loon 上无法安全区分「推广 H5」和「正文 H5」，
-      // 彻底移除，推广布局改由 JCE/协议层收敛（fixSplash/onJce 已覆盖大部分）。
-      // r26 曾尝试精确匹配 /x/welfare-new/ 隐藏「会员积分享好礼」区块，但发现
-      // welfare-new 实为「联通积分兑VIP」运营商合作 H5，与「会员积分享好礼」无关，
-      // r27 撤回该改动（「会员积分享好礼」标题是客户端 native 写死，协议删不掉）。
-      if (host === "vip.video.qq.com") {
-        // r21 修：vip.video.qq.com 是纯 JSON 接口，Loon 把 body 放在
-        // $response.body（UTF-8 字符串），bodyBytes 为 null。若走 pickBytes，
-        // toU8 会用 latin1 逐字节转换，中文多字节被拆坏 → JSON.parse 失败。
-        // 所以这里优先直接取字符串，仅当 body 不是字符串时才回退字节解码。
-        const s = typeof $response.body === "string" ? $response.body : (b ? utf8Decode(inputGzip ? gunzip(b) : b) : "");
-        const r = s ? onVipBenefits(s, url) : null;
-        $done(r ? textResult(r, $response.headers) : {});
         return;
       }
       $done({});
