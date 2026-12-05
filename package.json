@@ -7,6 +7,8 @@
     "sync-docs": "node tools/sync-doc-versions.mjs",
     "sync-docs:write": "node tools/sync-doc-versions.mjs --write",
     "sync-cache-bust": "node tools/sync-cache-bust.mjs",
-    "sync-cache-bust:write": "node tools/sync-cache-bust.mjs --write"
+    "sync-cache-bust:write": "node tools/sync-cache-bust.mjs --write",
+    "sync-dates": "node tools/sync-plugin-dates.mjs",
+    "sync-dates:write": "node tools/sync-plugin-dates.mjs --write"
   }
 }

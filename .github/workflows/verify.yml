@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: write
+
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -14,11 +17,49 @@ jobs:
           # 「插件日期新鲜度」检查需要 git log 读取脚本最后提交时间，
           # 浅克隆（默认 fetch-depth: 1）只能拿到 1 个提交，会导致该项假绿。
           fetch-depth: 0
+
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: 配置 git 身份
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      # ------------------------------------------------------------------
+      # 自动修复阶段：把三类机械性问题先修掉，剩下真 bug 才需要人介入。
+      # 只在 push 到 main 时执行（PR 不自动改，避免污染评审分支）。
+      # ------------------------------------------------------------------
+      - name: 自动同步缓存参数（?v=）
+        if: github.event_name == 'push'
+        run: node tools/sync-cache-bust.mjs --write
+
+      - name: 自动同步文档版本号
+        if: github.event_name == 'push'
+        run: node tools/sync-doc-versions.mjs --write
+
+      - name: 自动同步插件日期
+        if: github.event_name == 'push'
+        run: node tools/sync-plugin-dates.mjs --write
+
+      - name: 提交自动修复结果
+        if: github.event_name == 'push'
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "chore: 自动同步缓存参数 / 文档版本 / 插件日期"
+            git push
+          else
+            echo "无需自动修复"
+          fi
+
+      # ------------------------------------------------------------------
+      # 最终校验阶段：机械问题已修，这里失败的都是真问题，必须人看。
+      # ------------------------------------------------------------------
       - name: Verify
         run: node tools/verify.mjs
