@@ -5,6 +5,9 @@ keys.local.json
 .env
 .env.local
 
+# 本地提取的明文 token（禁止入库）
+ds_tokens.txt
+
 # HAR 抓包文件（含 vid/skey/refreshToken 等真实凭据，禁止入库）
 *.har
 

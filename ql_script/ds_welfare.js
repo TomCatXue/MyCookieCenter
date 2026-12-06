@@ -69,8 +69,29 @@ const B_GET_CODE_APPID = 'm5oy6w5t6gy0opuex7'; // open/auth/get_code 的 appid
 
 // --- YYB-Go 协议服务（A 套自愈取码用）---
 // 取码接口：POST /wxapp/getCode，body: {ref, app_id}，响应 {code:0, data:{result: code}}
-const YYB_SERVER = (process.env.DS_YYB_SERVER || '').trim().replace(/\/+$/, '');
-const YYB_REF = (process.env.DS_YYB_REF || '').trim();
+// 兼容两种配置方式：
+//   1. YYB_SERVER = "http://ip:8000@账号ref"（YYB-Go 面板同步的标准格式，@前是地址，@后是 ref）
+//   2. DS_YYB_SERVER = "http://ip:8000" + DS_YYB_REF = "ref"（分开配）
+function parseYybServer() {
+  // 优先读标准 YYB_SERVER（面板同步的）
+  const std = (process.env.YYB_SERVER || '').trim();
+  if (std) {
+    const at = std.lastIndexOf('@');
+    if (at > 0) {
+      return { server: std.slice(0, at).trim().replace(/\/+$/, ''), ref: std.slice(at + 1).trim() };
+    }
+    // 没有 @ 后缀，就当作纯地址，ref 留空（YYB-Go 会取第一个在线账号）
+    return { server: std.replace(/\/+$/, ''), ref: '' };
+  }
+  // 兼容自定义变量
+  const server = (process.env.DS_YYB_SERVER || '').trim().replace(/\/+$/, '');
+  const ref = (process.env.DS_YYB_REF || '').trim();
+  if (server) return { server, ref };
+  return { server: '', ref: '' };
+}
+const YYB = parseYybServer();
+const YYB_SERVER = YYB.server;
+const YYB_REF = YYB.ref;
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.80(0x1800504b) NetType/WIFI Language/zh_CN';
 const REFERER_A = 'https://servicewechat.com/wx53eacbe0d8a7a95a/398/page-frame.html';
