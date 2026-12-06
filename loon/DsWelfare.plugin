@@ -1,0 +1,36 @@
+#!name = 第五人格福利
+#!desc = 网易第五人格小程序福利自动领取（月/周礼包、看视频、签到、分享抽奖）+ token 自动捕获续期。
+#!author = TomCatXue
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg
+#!tag = 签到, 福利, 第五人格, 网易大神, token捕获
+#!type = normal
+#!version = 1.0.0
+#!date = 2026-12-06 19:10
+
+# =================== 1. 开关与配置 ===================
+
+[Argument]
+auto_run = switch,true,tag=自动领福利,desc=开启后按 cron 定时自动执行福利任务（签到/月礼包/抽奖/看视频）
+capture = switch,true,tag=token自动捕获,desc=开启后 MITM 捕获登录请求，自动更新 GL-Token / wxToken 到 BoxJS
+month_prize_index = input,"1",tag=月礼包三选一下标,desc=0/1/2，默认 1 = 碎片*40+窥镜*5
+
+# =================== 2. 定时执行（cron）===================
+
+[Script]
+# 每天 08:00 自动领福利（读取 BoxJS 里的 token）
+cron "0 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.loon.js") with enable=${auto_run}, timeout=120, tag="第五人格·自动领福利", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+
+# =================== 3. MITM 捕获 token ====================
+
+# A 套：网易大神（抓请求头 GL-Token/GL-Uid/DeviceId + base/wx/login 响应）
+request if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·token捕获(A)", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+response if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\/v1\/miniapp\/base\/wx\/login/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·登录捕获(A)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+
+# B 套：第五人格社区（抓 wechatauth/callback 响应）
+response if ${url} ~= /^https:\/\/h55\.s3\.game\.163\.com\/w\/epro\/wechatauth\/callback/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·登录捕获(B)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+
+# =================== 4. MITM 解密域名 ===================
+
+[MitM]
+hostname = inf-miniapp.ds.163.com, h55.s3.game.163.com, s3.game.163.com
