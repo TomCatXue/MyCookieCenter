@@ -312,7 +312,7 @@ class AccountRunnerA {
   }
 
   // 用 URS token + wxLoginCode 换 GL-Token（自愈核心）
-  async wxLogin(ursToken, wxCode) {
+  async wxLogin(ursToken, wxCode, oldGlToken) {
     const body = {
       appId: A_APP_ID,
       ursAuthInfo: { ursType: 1, token: ursToken, wxLoginCode: wxCode },
@@ -323,7 +323,8 @@ class AccountRunnerA {
         brand: 'iPhone', platform: 'ios',
       },
     };
-    // 注意：登录接口本身不带 GL-Token（还没拿到新的），只带 device/uid 等基础头
+    // 真实抓包：base/wx/login 请求带 GL-Uid 和（旧的）GL-Token 头。
+    // 换票接口用旧 GL-Token 定位用户，即使旧 token 已"失效"（getUserInfo 失败）也能换新。
     const headers = {
       'User-Agent': UA,
       'Referer': REFERER_A,
@@ -332,6 +333,8 @@ class AccountRunnerA {
       'GL-DeviceId': this.deviceId,
       'GL-ClientType': '52',
       'GL-Source': 'THIRD_WX',
+      ...(this.uid ? { 'GL-Uid': this.uid } : {}),
+      ...(oldGlToken ? { 'GL-Token': oldGlToken } : {}),
     };
     const res = await request({ method: 'POST', url: A_BASE + '/v1/miniapp/base/wx/login', headers, body });
     debug('wx/login => ' + res.body.slice(0, 400));
@@ -346,15 +349,18 @@ class AccountRunnerA {
   async initIdentity() {
     this.deviceId = this.cache.deviceId || genDeviceId();
 
-    // 如果配置的是 URS token（非32hex），直接走登录换 GL-Token
+    // 如果配置的是 URS token（非32hex），走登录换 GL-Token
+    // 但换票需要"旧 GL-Token"头，用缓存里的 glToken（如果有）
     if (!this.isGlToken(this.token)) {
       this.line('• 检测到 URS token，正在换 GL-Token...');
+      const oldGl = this.cache.glToken || '';
       const wxCode = await this.fetchWxCode();
-      const r = await this.wxLogin(this.token, wxCode);
+      const r = await this.wxLogin(this.token, wxCode, oldGl);
       this.token = r.token;                        // 新 GL-Token
       this.uid = (r.user && r.user.uid) || '';
       this.cache.uid = this.uid;
       this.cache.deviceId = this.deviceId;
+      this.cache.glToken = r.token;                // 缓存新 GL-Token
       this.cache.ursToken = (r.ursAuthInfo && r.ursAuthInfo.token) || ''; // 新 URS token
       saveCache(this.cache);
       this.line(`• 登录成功: uid=${this.uid}，GL-Token 已更新`);
@@ -368,6 +374,7 @@ class AccountRunnerA {
       this.uid = String(u.json.result.uid || '');
       this.cache.deviceId = this.deviceId;
       this.cache.uid = this.uid;
+      this.cache.glToken = this.token;
       saveCache(this.cache);
       this.line(`• 用户: ${u.json.result.nick || this.uid}（uid=${this.uid}）`);
       return;
@@ -379,10 +386,11 @@ class AccountRunnerA {
       this.line('• GL-Token 失效，尝试 URS token 自愈...');
       try {
         const wxCode = await this.fetchWxCode();
-        const r = await this.wxLogin(cachedUrs, wxCode);
+        const r = await this.wxLogin(cachedUrs, wxCode, this.token);
         this.token = r.token;
         this.uid = (r.user && r.user.uid) || '';
         this.cache.uid = this.uid;
+        this.cache.glToken = r.token;
         this.cache.ursToken = (r.ursAuthInfo && r.ursAuthInfo.token) || '';
         saveCache(this.cache);
         this.line(`• 自愈成功: uid=${this.uid}，GL-Token 已更新`, { notify: true });
