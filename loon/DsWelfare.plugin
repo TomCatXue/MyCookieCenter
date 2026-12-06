@@ -6,7 +6,7 @@
 #!tag = 签到, 福利, 第五人格, 网易大神, token捕获
 #!type = normal
 #!version = 1.0.0
-#!date = 2026-12-06 19:10
+#!date = 2026-12-06 19:21
 
 # =================== 1. 开关与配置 ===================
 
@@ -19,16 +19,16 @@ month_prize_index = input,"1",tag=月礼包三选一下标,desc=0/1/2，默认 1
 
 [Script]
 # 每天 08:00 自动领福利（读取 BoxJS 里的 token）
-cron "0 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.loon.js") with enable=${auto_run}, timeout=120, tag="第五人格·自动领福利", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+cron "0 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.loon.js?v=e3707670") with enable=${auto_run}, timeout=120, tag="第五人格·自动领福利", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
 
 # =================== 3. MITM 捕获 token ====================
 
 # A 套：网易大神（抓请求头 GL-Token/GL-Uid/DeviceId + base/wx/login 响应）
-request if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·token捕获(A)", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
-response if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\/v1\/miniapp\/base\/wx\/login/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·登录捕获(A)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+request if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js?v=9bd163b6?v=9bd163b6?v=9bd163b6") with enable=${capture}, tag="第五人格·token捕获(A)", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+response if ${url} ~= /^https:\/\/inf-miniapp\.ds\.163\.com\/v1\/miniapp\/base\/wx\/login/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js?v=9bd163b6?v=9bd163b6?v=9bd163b6") with enable=${capture}, tag="第五人格·登录捕获(A)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
 
 # B 套：第五人格社区（抓 wechatauth/callback 响应）
-response if ${url} ~= /^https:\/\/h55\.s3\.game\.163\.com\/w\/epro\/wechatauth\/callback/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js") with enable=${capture}, tag="第五人格·登录捕获(B)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
+response if ${url} ~= /^https:\/\/h55\.s3\.game\.163\.com\/w\/epro\/wechatauth\/callback/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/ds_welfare/ds_welfare.capture.js?v=9bd163b6?v=9bd163b6?v=9bd163b6") with enable=${capture}, tag="第五人格·登录捕获(B)", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/dwrg.jpg"
 
 # =================== 4. MITM 解密域名 ===================
 
