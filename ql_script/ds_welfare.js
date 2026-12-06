@@ -72,19 +72,27 @@ const B_GET_CODE_APPID = 'm5oy6w5t6gy0opuex7'; // open/auth/get_code 的 appid
 // 兼容两种配置方式：
 //   1. YYB_SERVER = "http://ip:8000@账号ref"（YYB-Go 面板同步的标准格式，@前是地址，@后是 ref）
 //   2. DS_YYB_SERVER = "http://ip:8000" + DS_YYB_REF = "ref"（分开配）
+// 给地址补 http:// 前缀（面板同步的 YYB_SERVER 通常是 "yyb-go:8000" 这种不带 scheme 的）
+function normalizeServer(s) {
+  s = String(s || '').trim().replace(/\/+$/, '');
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return 'http://' + s;
+}
+
 function parseYybServer() {
   // 优先读标准 YYB_SERVER（面板同步的）
   const std = (process.env.YYB_SERVER || '').trim();
   if (std) {
     const at = std.lastIndexOf('@');
     if (at > 0) {
-      return { server: std.slice(0, at).trim().replace(/\/+$/, ''), ref: std.slice(at + 1).trim() };
+      return { server: normalizeServer(std.slice(0, at).trim()), ref: std.slice(at + 1).trim() };
     }
     // 没有 @ 后缀，就当作纯地址，ref 留空（YYB-Go 会取第一个在线账号）
-    return { server: std.replace(/\/+$/, ''), ref: '' };
+    return { server: normalizeServer(std), ref: '' };
   }
   // 兼容自定义变量
-  const server = (process.env.DS_YYB_SERVER || '').trim().replace(/\/+$/, '');
+  const server = normalizeServer(process.env.DS_YYB_SERVER);
   const ref = (process.env.DS_YYB_REF || '').trim();
   if (server) return { server, ref };
   return { server: '', ref: '' };
@@ -149,7 +157,13 @@ function genDeviceId() {
 
 function request({ method = 'GET', url, headers = {}, body, timeout = 15000 }) {
   return new Promise((resolve, reject) => {
-    const urlObj = new URL(url);
+    let urlObj;
+    try {
+      urlObj = new URL(url);
+    } catch (e) {
+      reject(new Error('非法地址: ' + url));
+      return;
+    }
     const client = urlObj.protocol === 'http:' ? http : https;
     let bodyData = body;
     if (bodyData && typeof bodyData === 'object') {
