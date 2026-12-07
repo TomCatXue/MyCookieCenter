@@ -1,8 +1,17 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-07.r32
+ * 版本: 2026-12-07.r33
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r33 (2026-12-07)：加强开屏配置级拦截，覆盖「长效缓存开屏」与新 SDK 路径。
+ *   AB 层复核：config.ab.qq.com GetTabToggle 里 iqad_splash_forbid_splash 当前
+ *   已是 1（forbid=开），iqad_splash_hot_splash_show_when_enter_foreground 已是 2
+ *   （关），说明 AB 不是漏点；真正漏点是 cmd=129513 splashConfig 里仍开着的
+ *   「长效合并开屏」isSupportMergeLongTermSplashAd（这正是清理普通缓存后仍出现
+ *   的那条本地预加载广告）以及 enableNewSdk。r33 在 fixSplashConfig 追加：
+ *   enableNewSdk=false（回退到已被 fixSplash 清洗的旧 JCE 开屏）、
+ *   isSupportMergeLongTermSplashAd=false、coldLaunchAdTotalTimeoutIntervalMS=0。
  *
  * r32 (2026-12-07)：移除失效的「隐藏会员」底栏开关 HideVipTab。
  *   该开关对应的 VIP tab 隐藏链路（tabDropKeys/tabDropTitles/tabBarCutWhitelist
@@ -207,7 +216,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-07.r32";
+const SCRIPT_VERSION = "2026-12-07.r33";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1337,6 +1346,9 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     rep('"splashAdClose":false', '"splashAdClose":true');
     rep('"enableHotLaunchSplashAd":true', '"enableHotLaunchSplashAd":false');
     rep('"isLandscapeHotStartSplashOpen":true', '"isLandscapeHotStartSplashOpen":false');
+    rep('"enableNewSdk":true', '"enableNewSdk":false');
+    rep('"isSupportMergeLongTermSplashAd":true', '"isSupportMergeLongTermSplashAd":false');
+    out = out.replace(/"coldLaunchAdTotalTimeoutIntervalMS":\d+/g, '"coldLaunchAdTotalTimeoutIntervalMS":0');
     if (out === raw) return null;
     const d = utf8(out), len = new Uint8Array(4);
     put32(len, 0, d.length);
