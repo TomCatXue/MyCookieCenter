@@ -1,8 +1,24 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-08.r34
+ * 版本: 2026-12-08.r35
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r35 (2026-12-08)：移植 Hey-sayiwanna iPad v1.21 的开屏双保险。
+ *   IPA 9.04.90（iPhone live4iphone）核对：与 iPad 版共用 QADSplashSDK
+ *   （OVBSplashLocalCacheManager / OVBSplashOrderInfoDataBase / SplashPreloadData
+ *   均在），且二进制含 ad_report_params 标记；#aid: 字面量不在 iPhone 包里，
+ *   因此响应侧用 ad_report_params + tRPC 结构（top.field2 -> l2.field6）识别。
+ *   1. onTrpcResponse 新增 stripSplashPreload：命中 GetSplashPreload 响应时
+ *      直接删除 field 6（开屏订单载荷），即使首次启动请求侧漏拦，订单也进不了
+ *      本地缓存（对应 OVBSplashLocalCacheManager.asyncSaveResponse）。
+ *   2. fixSplashConfig 追加 iPad 版零超时/零重试：splashPreloadTimeout、
+ *      splashCpmMaxRetrytimes、splashRealtimePollMaxRetryTimes、
+ *      splashPreloadRetryTimes、hotLaunchAdTotalTimeoutIntervalMS、
+ *      hotSplashRealtimePollTimeout、splashRealtimePollTimeout、
+ *      splashRichAdTimeoutInterval 全部置 0；关在线/本地选单与落地页预加载。
+ *   3. 插件 [Rule] 同步 iPad 版：bypass/news/lives/pgdt/gdt/*.l.qq.com 的
+ *      QUIC 全拒（豁免 fairplay.l.qq.com）。
  *
  * r34 (2026-12-08)：按 IPA 9.04.90 实证修正开屏拦截面（HAR 138）。
  *   1. 二进制字符串审计：splashAdClose / isSupportMergeLongTermSplashAd /
@@ -230,7 +246,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-08.r34";
+const SCRIPT_VERSION = "2026-12-08.r35";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1107,11 +1123,37 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (total !== u8.length || 16 + hl > total) return null;
     return { hs: 16, he: 16 + hl };
   }
+  const SPLASH_PRELOAD_MARK = utf8("ad_report_params");
+  function stripSplashPreload(u8, he) {
+    // GetSplashPreload 响应：header + field2{ ... field6 = 开屏订单载荷 ... }
+    const total = u32(u8, 4);
+    if (total !== u8.length) return null;
+    const top = parse(u8, he, total);
+    if (!top) return null;
+    const b2 = top.find(x => x.f === 2 && x.w === 2);
+    if (!b2) return null;
+    const l2 = parse(u8, b2.vs, b2.e);
+    if (!l2) return null;
+    if (l2.filter(x => x.f === 6 && x.w === 2).length !== 1) return null;
+    const nl2 = concat(l2.filter(x => x.f !== 6).map(x => u8.subarray(x.s, x.e)));
+    const edits = new Map();
+    edits.set(b2, lenField(2, nl2));
+    const body = rebuild(u8, he, total, top, edits);
+    if (!body) return null;
+    const out = concat([u8.subarray(0, he), body]);
+    put32(out, 4, out.length);
+    return out;
+  }
   function onTrpcResponse(raw) {
     let u8 = raw, gz = false;
     if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
     const fr = trpcFrame(u8);
     if (!fr) return null;
+    // 开屏预加载响应：优先在响应侧把 field 6（订单载荷）删掉，防止首次启动漏拦后落盘缓存。
+    if (find(u8, SPLASH_PRELOAD_MARK, fr.he, u8.length) >= 0) {
+      const sp = stripSplashPreload(u8, fr.he);
+      if (sp) return gz ? gzip(sp) : sp;
+    }
     // 廉价预检：body 里连一个广告标记都没有就直接放行，跳过高开销的索引与解析。
     // i.video.qq.com 根路径承载全部 tRPC 调用，绝大多数响应与广告无关。
     if (!hasAnyMarker(u8, fr.he, u8.length)) return null;
@@ -1362,6 +1404,18 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     rep('"isQuicNetworkFrame":true', '"isQuicNetworkFrame":false');
     out = out.replace(/"splashQuicStrategy":\d+/g, '"splashQuicStrategy":0');
     out = out.replace(/"coldLaunchAdTotalTimeoutIntervalMS":\d+/g, '"coldLaunchAdTotalTimeoutIntervalMS":0');
+    out = out.replace(/"splashPreloadTimeout":\d+/g, '"splashPreloadTimeout":0');
+    out = out.replace(/"splashCpmMaxRetrytimes":\d+/g, '"splashCpmMaxRetrytimes":0');
+    out = out.replace(/"splashRealtimePollMaxRetryTimes":\d+/g, '"splashRealtimePollMaxRetryTimes":0');
+    out = out.replace(/"splashPreloadRetryTimes":\d+/g, '"splashPreloadRetryTimes":0');
+    out = out.replace(/"hotLaunchAdTotalTimeoutIntervalMS":\d+/g, '"hotLaunchAdTotalTimeoutIntervalMS":0');
+    out = out.replace(/"hotSplashRealtimePollTimeout":\d+/g, '"hotSplashRealtimePollTimeout":0');
+    out = out.replace(/"splashRealtimePollTimeout":\d+/g, '"splashRealtimePollTimeout":0');
+    out = out.replace(/"splashRichAdTimeoutInterval":\d+/g, '"splashRichAdTimeoutInterval":0');
+    rep('"enableNoCacheOnlineSelect":true', '"enableNoCacheOnlineSelect":false');
+    rep('"isSupportOnlineSelectCPD":true', '"isSupportOnlineSelectCPD":false');
+    rep('"disableLocalOrderSelection":false', '"disableLocalOrderSelection":true');
+    rep('"enableLandingPagePreload":true', '"enableLandingPagePreload":false');
     if (out === raw) return null;
     const d = utf8(out), len = new Uint8Array(4);
     put32(len, 0, d.length);

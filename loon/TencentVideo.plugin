@@ -6,8 +6,8 @@
 #!system = iOS,iPadOS
 #!source = 7bfba78f42805f13679cd950b0161fec9fac49ee6cd907c46f9563784912a414, c6c3ff0e9904e80f15cd323c9082878b8b46f030fc455602feb1193aff9e60d1
 #!type = normal
-#!version = 1.6.3
-#!date = 2026-12-08 03:43
+#!version = 1.6.4
+#!date = 2026-12-08 05:45
 #!loon_version = 3.5.1(983)
 #!tag = 腾讯视频
 
@@ -41,6 +41,13 @@ AND,((DOMAIN,pre.video.qq.com),(PROTOCOL,QUIC)),REJECT
 AND,((DOMAIN,pre.video.qq.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
 AND,((DOMAIN,iacc.qq.com),(PROTOCOL,QUIC)),REJECT
 AND,((DOMAIN,iacc.qq.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+# 开屏广告域 QUIC 全拒：SDK 私有通道 + *.l.qq.com 广告兜底（显式豁免 fairplay DRM）
+AND,((DOMAIN,bypass.video.qq.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN,news.l.qq.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN,lives.l.qq.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN,pgdt.gtimg.cn),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN-SUFFIX,gdt.qq.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN-SUFFIX,l.qq.com),(NOT,((DOMAIN,fairplay.l.qq.com))),(PROTOCOL,QUIC)),REJECT
 
 [Rewrite]
 # 清除 Alt-Svc，避免客户端继续协商 HTTP/3
@@ -61,15 +68,15 @@ response if ${url} ~= /^https?:\/\/vip\.video\.qq\.com\/rpc\/trpc\.vipcontent\.v
 
 [Script]
 # tRPC：请求侧破坏广告函数名，响应侧清理 AdFeedInfo / GetTabListRsp / 个人中心广告
-request if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=9468fe22") with tag="腾讯视频·请求拦截", requires_body=true, binary_body_mode=true
-response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=9468fe22", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·tRPC净化", requires_body=true, binary_body_mode=true
+request if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=4960ba04") with tag="腾讯视频·请求拦截", requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/(?:i|pre)\.video\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=4960ba04", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·tRPC净化", requires_body=true, binary_body_mode=true
 
 # JCE：开屏/前贴/中插/暂停/播放提示/青少年弹窗
-response if ${url} ~= /^https?:\/\/iacc\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=9468fe22") with tag="腾讯视频·JCE净化", requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/iacc\.qq\.com\/(?:\?.*)?$/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=4960ba04") with tag="腾讯视频·JCE净化", requires_body=true, binary_body_mode=true
 
 # AB 配置：简洁模式、底栏裁剪、QUIC/预解析关闭
-response if ${url} ~= /^https?:\/\/(?:config|tconfig)\.ab\.qq\.com\/tab\/GetTab(?:RemoteConfig|Toggle)(?:\?|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=9468fe22", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·简洁模式", requires_body=true, binary_body_mode=true
-response if ${url} ~= /^https?:\/\/tab\.video\.qq\.com\/tab\/GetTabRemoteConfig(?:\?|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=9468fe22", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·播放器配置", requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/(?:config|tconfig)\.ab\.qq\.com\/tab\/GetTab(?:RemoteConfig|Toggle)(?:\?|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=4960ba04", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·简洁模式", requires_body=true, binary_body_mode=true
+response if ${url} ~= /^https?:\/\/tab\.video\.qq\.com\/tab\/GetTabRemoteConfig(?:\?|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/txvideo/tencent_video_ad_clean.js?v=4960ba04", {${HideShortDrama}, ${HideGoods}}) with tag="腾讯视频·播放器配置", requires_body=true, binary_body_mode=true
 
 [MitM]
 hostname = i.video.qq.com, pre.video.qq.com, iacc.qq.com, config.ab.qq.com, tconfig.ab.qq.com, tab.video.qq.com, rdelivery.qq.com, vip.video.qq.com
