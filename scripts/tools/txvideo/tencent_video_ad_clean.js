@@ -1,8 +1,22 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-07.r33
+ * 版本: 2026-12-08.r34
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r34 (2026-12-08)：按 IPA 9.04.90 实证修正开屏拦截面（HAR 138）。
+ *   1. 二进制字符串审计：splashAdClose / isSupportMergeLongTermSplashAd /
+ *      enableNewSdk 在客户端里**不存在**，客户端不读，r31-r33 对这三项的改写
+ *      全是空转；已从 fixSplashConfig 删除。
+ *   2. 客户端真正读的是 splashConfig.splashQuicStrategy / isQuicNetworkFrame /
+ *      enableHotLaunchSplashAd / isLandscapeHotStartSplashOpen /
+ *      coldLaunchAdTotalTimeoutIntervalMS；HAR 138 证明 6 项改写已下发但广告
+ *      仍显示，且全程没有任何开屏 HTTP 请求（无 GetSplashPreload、无素材下载、
+ *      无曝光上报）→ 判定走 QUIC（不可见）。
+ *   3. 新增：splashQuicStrategy=0、isQuicNetworkFrame=false；config.ab
+ *      GetTabToggle 响应把 iqad_splash_pb_request_force_quic 等强制 QUIC 的
+ *      AB 开关置 2（关），逼开屏回 TCP，从而落到请求侧拦截。
+ *   4. 插件 [Rule] 增加 DOMAIN,pgdt.gtimg.cn,REJECT（IPA 开屏素材 CDN）。
  *
  * r33 (2026-12-07)：加强开屏配置级拦截，覆盖「长效缓存开屏」与新 SDK 路径。
  *   AB 层复核：config.ab.qq.com GetTabToggle 里 iqad_splash_forbid_splash 当前
@@ -216,7 +230,7 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-07.r33";
+const SCRIPT_VERSION = "2026-12-08.r34";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
@@ -1343,11 +1357,10 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!raw || raw.indexOf('"splashConfig"') < 0) return null;
     let out = raw;
     const rep = (from, to) => { if (out.indexOf(from) >= 0) out = out.split(from).join(to); };
-    rep('"splashAdClose":false', '"splashAdClose":true');
     rep('"enableHotLaunchSplashAd":true', '"enableHotLaunchSplashAd":false');
     rep('"isLandscapeHotStartSplashOpen":true', '"isLandscapeHotStartSplashOpen":false');
-    rep('"enableNewSdk":true', '"enableNewSdk":false');
-    rep('"isSupportMergeLongTermSplashAd":true', '"isSupportMergeLongTermSplashAd":false');
+    rep('"isQuicNetworkFrame":true', '"isQuicNetworkFrame":false');
+    out = out.replace(/"splashQuicStrategy":\d+/g, '"splashQuicStrategy":0');
     out = out.replace(/"coldLaunchAdTotalTimeoutIntervalMS":\d+/g, '"coldLaunchAdTotalTimeoutIntervalMS":0');
     if (out === raw) return null;
     const d = utf8(out), len = new Uint8Array(4);
@@ -1355,6 +1368,52 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const edits = new Map();
     edits.set(jf, concat([new Uint8Array(jHeadEnc(jf.tag, 7)), len, d]));
     return jRebuild(b, s, e, fs, edits);
+  }
+  // IPA 实证（9.04.90）：splashAdClose / isSupportMergeLongTermSplashAd / enableNewSdk
+  // 在客户端二进制里没有字符串，客户端不读；真正读的是 splashQuicStrategy /
+  // isQuicNetworkFrame 与 AB 开关。开屏实际走 QUIC，HTTP 层拦截看不到，
+  // 这里把 AB 里的强制 QUIC 关掉，逼它回 TCP。
+  const SPLASH_TOGGLE_TARGETS = {
+    iqad_splash_pb_request_force_quic: 2,
+    iqad_splash_use_pb_quic_default_ip: 2,
+    iqad_splash_hot_splash_show_when_enter_foreground: 2
+  };
+  const SPLASH_TOGGLE_KEYS = Object.keys(SPLASH_TOGGLE_TARGETS);
+  const SPLASH_TOGGLE_NEEDLES = {};
+  for (const k of SPLASH_TOGGLE_KEYS) SPLASH_TOGGLE_NEEDLES[k] = utf8(k);
+  function onSplashToggle(raw) {
+    let u8 = raw, gz = false;
+    if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
+    const top = parse(u8, 0, u8.length);
+    if (!top) return null;
+    const edits = new Map();
+    for (const x of top) {
+      if (x.f !== 3 || x.w !== 2) continue;
+      if (!SPLASH_TOGGLE_KEYS.some(k => find(u8, SPLASH_TOGGLE_NEEDLES[k], x.vs, x.e) >= 0)) continue;
+      const ef = parse(u8, x.vs, x.e);
+      if (!ef) continue;
+      const kf = ef.find(z => z.f === 1 && z.w === 2);
+      const key = kf ? ascii(u8, kf.vs, kf.e) : null;
+      if (!key || !(key in SPLASH_TOGGLE_TARGETS)) continue;
+      const target = SPLASH_TOGGLE_TARGETS[key];
+      const vf = ef.find(z => z.f === 2 && z.w === 2);
+      if (!vf) continue;
+      const sub = parse(u8, vf.vs, vf.e);
+      if (!sub) continue;
+      const val = sub.find(z => z.f === 2 && z.w === 0);
+      if (!val || val.v === target) continue;
+      const vm = new Map();
+      vm.set(val, concat([ev(16), ev(target)]));
+      const nv = rebuild(u8, vf.vs, vf.e, sub, vm);
+      if (!nv) continue;
+      const em = new Map();
+      em.set(vf, lenField(2, nv));
+      const ne = rebuild(u8, x.vs, x.e, ef, em);
+      if (ne) edits.set(x, lenField(3, ne));
+    }
+    if (!edits.size) return null;
+    const out = rebuild(u8, 0, u8.length, top, edits);
+    return gz ? gzip(out) : out;
   }
   function onJce(raw) {
     let b = raw, gz = false;
@@ -1533,8 +1592,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       const isTxVideoUA = /live4iphone|qqlive|tenvideo/i.test(ua);
       // 非腾讯视频 UA 直接放行，避免提取 bodyBytes
       if (isAbHost && !isTxVideoUA) { $done({}); return; }
-      // VIP tab 开关已移除，GetTabToggle 不再需要处理，直接放行
-      if (isAbHost && path.endsWith("/tab/GetTabToggle")) { $done({}); return; }
 
       const b = pickBytes($response);
       const inputGzip = isGzip(b);
@@ -1554,6 +1611,11 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
       if ((isAbHost || isTabVideo) && path.endsWith("/tab/GetTabRemoteConfig")) {
         const r = b && b.length ? onAbConfig(b) : null;
+        $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
+        return;
+      }
+      if (isAbHost && path.endsWith("/tab/GetTabToggle")) {
+        const r = b && b.length ? onSplashToggle(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
       }
