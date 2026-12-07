@@ -1,8 +1,25 @@
 /**
  * 腾讯视频 · 全量广告净化（Loon）
- * 版本: 2026-12-05.r30
+ * 版本: 2026-12-07.r32
  * 协议: tRPC / JCE / protobuf / gzip
  * 融合: ZenmoFeiShi/Qx TxvideoAD（tRPC 破坏、JCE 裁剪、简洁模式与底栏）
+ *
+ * r32 (2026-12-07)：移除失效的「隐藏会员」底栏开关 HideVipTab。
+ *   该开关对应的 VIP tab 隐藏链路（tabDropKeys/tabDropTitles/tabBarCutWhitelist
+ *   的 vip_entrance 分支 + GetTabToggle 的 KMM VIP tab 关闭）整体下线，
+ *   VIP 会员底栏固定显示，不再提供开关。删除 vipTabToggles / onTabToggle
+ *   及相关常量，GetTabToggle 响应直接放行，简化热路径。
+ *
+ * r31 (2026-12-07)：开屏互动广告配置级拦截（iacc JCE cmd=129513）。
+ *   依据 130_/132_ 两份 HAR：开屏广告单已从旧 JCE cmd=129279 迁到
+ *   i.video.qq.com 的 tRPC GetSplashPreload/GetSplashRealtimePoll（BLOCK_FUNCS
+ *   已有请求侧置空），同时 iacc.qq.com cmd=129513 下发开屏 SDK 配置 JSON，
+ *   内含 splashConfig.splashAdClose=false / enableHotLaunchSplashAd=true /
+ *   isLandscapeHotStartSplashOpen=true，以及 wvpConfig.enableLandingPagePreload=true
+ *   + onlyWifi=true（即真机上「WiFi 已预加载」提示的来源）。新增 fixSplashConfig：
+ *   在响应侧把 splashAdClose 置 true、热启动开屏关闭，从配置源头关掉开屏，
+ *   与请求侧函数名置空形成双保险。广告主为京东（落地 pro.m.jd.com/mall/active/...，
+ *   点击回传 ccc-wt.jd.com/dsp/cl 与 union-click.jd.com/api），关掉开屏即不会跳转。
  *
  * r30 (2026-12-05)：彻底净化 VIP 页（仅留日历与会员故事）+ 修复月份卡内容缺失：
  *   1. 在 page_offset=0 的 getPage(100140) 响应中直接删除 top.f3 的 h5cell
@@ -190,11 +207,11 @@
  *   标记各做一次全文扫描；改为按首字节建索引、正文单趟扫描、命中即早退。
  *   200KB 无广告响应实测 70.96ms → 16.68ms（-76.5%），3000 组随机对拍语义等价。
  */
-const SCRIPT_VERSION = "2026-12-05.r30";
+const SCRIPT_VERSION = "2026-12-07.r32";
 console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
 
 (() => {
-  const ARG_DEFAULTS = { HideShortDrama: true, HideVipTab: false, HideGoods: true };
+  const ARG_DEFAULTS = { HideShortDrama: true, HideGoods: true };
   function readArguments() {
     if (typeof $argument === "object" && $argument !== null) return $argument;
     if (typeof $argument === "string" && $argument.trim()) {
@@ -219,14 +236,12 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   function tabDropKeys() {
     const out = [];
     if (argEnabled("HideShortDrama")) out.push("smallvideo_entrance");
-    if (argEnabled("HideVipTab")) out.push("vip_entrance", "member_entrance", "whole_ad_vip_entrance");
     if (argEnabled("HideGoods")) out.push("goods_entrance");
     return out;
   }
   function tabDropTitles() {
     const out = [];
     if (argEnabled("HideShortDrama")) out.push("短剧");
-    if (argEnabled("HideVipTab")) out.push("VIP会员", "会员");
     if (argEnabled("HideGoods")) out.push("好物");
     return out;
   }
@@ -235,7 +250,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     const keep = [0, 1, 2, 3, 4];
     const drop = [];
     if (argEnabled("HideShortDrama")) drop.push(1);
-    if (argEnabled("HideVipTab")) drop.push(2);
     if (argEnabled("HideGoods")) drop.push(3);
     return keep.filter((n) => drop.indexOf(n) < 0).join(";");
   }
@@ -325,6 +339,8 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
   // 暂停广告，body tag1.tag1 为包着广告单列表的 simple list
   const JCE_PAUSE_AD = 129196;
   const JCE_SPLASH = 129279;
+  // 开屏 SDK 配置下发（JSON 内嵌 splashConfig / wvpConfig）
+  const JCE_SPLASH_CONFIG = 129513;
   const DROP = {};
 
   function utf8(s) {
@@ -1310,13 +1326,31 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     }
     return edits.size ? jRebuild(b, s, e, fs, edits) : null;
   }
+  function fixSplashConfig(b, s, e) {
+    // cmd=129513：simple_list 内仅一个 tag=1 type=7 的 JSON 字符串（开屏 SDK 配置）
+    const fs = jFields(b, s, e), jf = fs.find(x => x.t === 7);
+    if (!jf) return null;
+    const raw = text(b, jf.vs + 4, jf.e);
+    if (!raw || raw.indexOf('"splashConfig"') < 0) return null;
+    let out = raw;
+    const rep = (from, to) => { if (out.indexOf(from) >= 0) out = out.split(from).join(to); };
+    rep('"splashAdClose":false', '"splashAdClose":true');
+    rep('"enableHotLaunchSplashAd":true', '"enableHotLaunchSplashAd":false');
+    rep('"isLandscapeHotStartSplashOpen":true', '"isLandscapeHotStartSplashOpen":false');
+    if (out === raw) return null;
+    const d = utf8(out), len = new Uint8Array(4);
+    put32(len, 0, d.length);
+    const edits = new Map();
+    edits.set(jf, concat([new Uint8Array(jHeadEnc(jf.tag, 7)), len, d]));
+    return jRebuild(b, s, e, fs, edits);
+  }
   function onJce(raw) {
     let b = raw, gz = false;
     if (isGzip(b)) { b = gunzip(b); gz = true; }
     const n = b.length;
     if (n < 100 || b[0] !== 0x13 || u32(b, 1) !== n || b[n - 1] !== 0x03) return null;
     const cmd = (b[8] << 16) | (b[9] << 8) | b[10];
-    const fix = cmd === JCE_TEEN_CONFIG ? fixTeenConfig : cmd === JCE_PLAY_TIPS ? fixPlayTips : JCE_ROLL_ADS.indexOf(cmd) >= 0 ? fixRollAds : cmd === JCE_PAUSE_AD ? fixPauseAd : cmd === JCE_SPLASH ? fixSplash : null;
+    const fix = cmd === JCE_TEEN_CONFIG ? fixTeenConfig : cmd === JCE_PLAY_TIPS ? fixPlayTips : JCE_ROLL_ADS.indexOf(cmd) >= 0 ? fixRollAds : cmd === JCE_PAUSE_AD ? fixPauseAd : cmd === JCE_SPLASH ? fixSplash : cmd === JCE_SPLASH_CONFIG ? fixSplashConfig : null;
     if (!fix) return null;
     const gzPos = find(b, new Uint8Array([0x1f, 0x8b, 0x08]), 60, Math.min(n, 140));
     if (gzPos < 4) return null;
@@ -1422,51 +1456,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
     if (!out) return null;
     return gz ? gzip(out) : out;
   }
-  const VIP_TAB_IMPL_TOGGLES = ["tab_vip_toggle_enable_viptab_kmm_ios", "tab_vip_toggle_enable_viptab_kmm_ipad", "tab_vip_toggle_enable_viptab_kmm_harmony"];
-  const VIP_TAB_EXIST_TOGGLES = ["enable_new_home_bottom_tab", "tab_vip_toggle_enable_viptab_h5_channel_kmm_platform", "tab_vip_toggle_enable_viptab_h5_channel_refresh", "tab_vip_toggle_enable_viptab_tec_record"];
-  const VIP_TAB_TOGGLE_NEEDLES = {};
-  for (const k of VIP_TAB_IMPL_TOGGLES.concat(VIP_TAB_EXIST_TOGGLES)) VIP_TAB_TOGGLE_NEEDLES[k] = utf8(k);
-  function vipTabToggles() {
-    // 仅在开启 HideVipTab 时关闭 VIP tab 及其 KMM 实现；默认保持原状以免降级回 VN 容器丢失 vip_story
-    if (!argEnabled("HideVipTab")) return [];
-    return VIP_TAB_IMPL_TOGGLES.concat(VIP_TAB_EXIST_TOGGLES);
-  }
-  function onTabToggle(raw) {
-    const toggles = vipTabToggles();
-    if (!toggles.length) return null;
-    const needles = toggles.map(k => VIP_TAB_TOGGLE_NEEDLES[k]);
-    let u8 = raw, gz = false;
-    if (u8[0] === 0x1f && u8[1] === 0x8b) { u8 = gunzip(u8); gz = true; }
-    const top = parse(u8, 0, u8.length);
-    if (!top) return null;
-    const edits = new Map();
-    for (const x of top) {
-      if (x.f !== 3 || x.w !== 2 || !needles.some(nb => find(u8, nb, x.vs, x.e) >= 0)) continue;
-      const ef = parse(u8, x.vs, x.e);
-      if (!ef) continue;
-      const kf = ef.find(z => z.f === 1 && z.w === 2);
-      const key = kf ? ascii(u8, kf.vs, kf.e) : null;
-      if (!key || toggles.indexOf(key) < 0) continue;
-      const vf = ef.find(z => z.f === 2 && z.w === 2);
-      if (!vf) continue;
-      const sub = parse(u8, vf.vs, vf.e);
-      if (!sub) continue;
-      const val = sub.find(z => z.f === 2 && z.w === 0);
-      if (!val || val.v === 0) continue;
-      const vm = new Map();
-      vm.set(val, concat([ev(16), ev(0)]));
-      const nv = rebuild(u8, vf.vs, vf.e, sub, vm);
-      if (!nv) continue;
-      const em = new Map();
-      em.set(vf, lenField(2, nv));
-      const ne = rebuild(u8, x.vs, x.e, ef, em);
-      if (ne) edits.set(x, lenField(3, ne));
-    }
-    if (!edits.size) return null;
-    const out = rebuild(u8, 0, u8.length, top, edits);
-    return gz ? gzip(out) : out;
-  }
-
   function isGzip(u8) {
     return !!u8 && u8.length > 2 && u8[0] === 0x1f && u8[1] === 0x8b && u8[2] === 8;
   }
@@ -1532,7 +1521,8 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       const isTxVideoUA = /live4iphone|qqlive|tenvideo/i.test(ua);
       // 非腾讯视频 UA 直接放行，避免提取 bodyBytes
       if (isAbHost && !isTxVideoUA) { $done({}); return; }
-      if (isAbHost && path.endsWith("/tab/GetTabToggle") && !vipTabToggles().length) { $done({}); return; }
+      // VIP tab 开关已移除，GetTabToggle 不再需要处理，直接放行
+      if (isAbHost && path.endsWith("/tab/GetTabToggle")) { $done({}); return; }
 
       const b = pickBytes($response);
       const inputGzip = isGzip(b);
@@ -1552,11 +1542,6 @@ console.log(`[TencentVideo] ${SCRIPT_VERSION}`);
       }
       if ((isAbHost || isTabVideo) && path.endsWith("/tab/GetTabRemoteConfig")) {
         const r = b && b.length ? onAbConfig(b) : null;
-        $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
-        return;
-      }
-      if (isAbHost && path.endsWith("/tab/GetTabToggle")) {
-        const r = b && b.length ? onTabToggle(b) : null;
         $done(r ? binaryResult(r, $response.headers, inputGzip) : {});
         return;
       }
