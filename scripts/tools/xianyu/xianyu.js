@@ -2,8 +2,8 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-10.r1
- * @Updated: 2026-12-10 11:02
+ * @Version: 2026-12-10.r2
+ * @Updated: 2026-12-10 13:31
  *
  * 适配版本：闲鱼 7.29.50 (60796085)
  * 证据来源：闲鱼 7.29.50 IPA、145/146 两份 HAR、当前上游 XianYu.lpx / goofish.js
@@ -29,7 +29,7 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-10.r1";
+  const SCRIPT_VERSION = "2026-12-10.r2";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
@@ -534,12 +534,18 @@
     if (/(?:advertise|ad_card|marketing|promotion|yunying|seafood_market|chat_room|wanjia|huiwan|recommend_card|game_banner)/i.test(template)) {
       return true;
     }
+    if (/^(?:my_fy26_recycle|my_fy26_community)$/i.test(template)) {
+      return true;
+    }
 
     const sectionCode = String(
       (section.sectionBizCode) ||
       (data && data.sectionBizCode) ||
       ""
     );
+    if (/^(?:recycle202511|card2025)$/i.test(sectionCode)) {
+      return true;
+    }
     return /(?:advert|promotion|marketing|recommend|wanjia|huiwan|invite|game_banner)/i.test(sectionCode);
   }
 

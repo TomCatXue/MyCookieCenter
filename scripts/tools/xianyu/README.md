@@ -12,6 +12,7 @@
 - 首页顶部频道：兼容 `home.circle.list/2.0`，并处理 `home.tabentry`。
 - 首页信息流：删除带 `idle_ad_type`、`idle_ad_cid`、`idleAdTaskId` 或广告模板的卡片，不删除普通商品卡与真实视频卡。
 - 个人页：删除店铺邀请、玩加/游戏、推荐卡等推广 section；不再按旧的 `0/1/3` 索引误删业务内容。
+- 兼容 7.26.10 个人页 `recycle202511`（闲鱼回收）与 `card2025`（闲鱼币/社区卡片）section。
 - 开屏：拦截 `splash.ads`、`splash.async.ads` 与 `game.iaa.ads`。
 - 搜索、同城、关注、消息、商品详情：处理当前仍存在的推荐接口，并过滤新广告字段。
 - `amdc/mobileDispatch`：请求级 URL Rewrite 直接拦截，不依赖 USER-AGENT。
