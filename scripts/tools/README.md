@@ -11,3 +11,4 @@
 | [`camscanner/`](./camscanner/) | 扫描全能王抓取 + 签到 | [`camscanner.plugin`](../../loon/camscanner.plugin) |
 | [`daidai/`](./daidai/) | 凭据捕获与呆呆面板自动同步 | [`DaiDaiPanel.plugin`](../../loon/DaiDaiPanel.plugin) |
 | [`xcz/`](./xcz/) | 西窗烛会员标记注入（ddgksf2013 原作留存版） | [`XczCandle.plugin`](../../loon/XczCandle.plugin) |
+| [`xianyu/`](./xianyu/) | 首页频道/信息流/个人页/开屏全量净化 | [`XianYu.plugin`](../../loon/XianYu.plugin) |
