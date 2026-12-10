@@ -7,8 +7,8 @@
 #!icon = https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/xianyu.png
 #!source = 9444670cb7c151f54cec22fcad54bada8359143670ac2f5ca725e729fa098039, c5529e0e6691f5723c62e84aca545602d2a7bebc55eb181e7744fec85e202eeb
 #!type = normal
-#!version = 1.0.1
-#!date = 2026-12-10 13:07
+#!version = 1.0.2
+#!date = 2026-12-10 13:21
 #!tag = 去广告, 闲鱼
 
 # 基于闲鱼 7.29.50 (60796085) 的 IPA 与 HAR 重写：
@@ -17,6 +17,7 @@
 # 3. 个人页不再按旧索引 0/1/3 裁剪，改为按 sectionBizCode / template / 广告字段精确删除。
 # 4. amdc/mobileDispatch 走请求级 Rewrite，避免 [Rule] 组合条件在部分 Loon 版本不生效。
 # 5. H5 回收页的 alimama_tuijian 推荐视频走独立媒体 CDN，增加精确 URL 拦截。
+# 6. 搜索广告源地址无 sBizCode，302 目标落在 video-sh 的 mama_searchad_algo_upload，补充目标目录拦截。
 
 [Argument]
 HideHomeTabs = switch,true,tag=[首页] 精简顶部频道,desc=仅保留关注、推荐与首页/回收主导航，关闭后恢复全部频道
@@ -33,6 +34,10 @@ DOMAIN,amdc.m.taobao.com,REJECT
 request if ${url} ~= /^https?:\/\/.+\/amdc\/mobileDispatch(?:\?|$)/i then reject_dict(200)
 # H5 回收页阿里妈妈推荐视频
 request if ${url} ~= /^https?:\/\/cloud\.video\.taobao\.com\/play\/.+[?&]sBizCode=alimama_tuijian(?:\.mp4)?(?:&|$)/i then reject(200)
+# 搜索广告视频目标（源地址无 sBizCode，不能再只靠源地址判断）
+request if ${url} ~= /^https?:\/\/video-sh\.cloudvideocdn\.taobao\.com\/mama_searchad_algo_upload\//i then reject(200)
+# 搜索广告域名直连兜底
+request if ${url} ~= /^https?:\/\/mamasearchad\.cloudvideocdn\.taobao\.com\//i then reject(200)
 # 开屏、异步开屏与游戏激励广告
 request if ${url} ~= /^https?:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlecommerce\.(?:splash\.ads|splash\.async\.ads|game\.iaa\.ads)(?:\/|$)/i then reject_dict(200)
 # 搜索推荐、购买推荐与消息推荐（响应结构不适合直接删除时先短路请求）

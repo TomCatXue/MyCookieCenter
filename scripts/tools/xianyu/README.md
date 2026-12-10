@@ -16,6 +16,7 @@
 - 搜索、同城、关注、消息、商品详情：处理当前仍存在的推荐接口，并过滤新广告字段。
 - `amdc/mobileDispatch`：请求级 URL Rewrite 直接拦截，不依赖 USER-AGENT。
 - H5 回收页：拦截 `sBizCode=alimama_tuijian` 的阿里妈妈推荐视频。
+- 搜索广告视频：拦截 `video-sh.cloudvideocdn.taobao.com/mama_searchad_algo_upload/` 与 `mamasearchad.cloudvideocdn.taobao.com`。
 
 ## 开关
 
