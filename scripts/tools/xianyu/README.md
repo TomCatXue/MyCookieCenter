@@ -14,7 +14,8 @@
 - 个人页：删除店铺邀请、玩加/游戏、推荐卡等推广 section；不再按旧的 `0/1/3` 索引误删业务内容。
 - 开屏：拦截 `splash.ads`、`splash.async.ads` 与 `game.iaa.ads`。
 - 搜索、同城、关注、消息、商品详情：处理当前仍存在的推荐接口，并过滤新广告字段。
-- `amdc/mobileDispatch`：补充编码/中文/版本号三组 UA 匹配。
+- `amdc/mobileDispatch`：请求级 URL Rewrite 直接拦截，不依赖 USER-AGENT。
+- H5 回收页：拦截 `sBizCode=alimama_tuijian` 的阿里妈妈推荐视频。
 
 ## 开关
 

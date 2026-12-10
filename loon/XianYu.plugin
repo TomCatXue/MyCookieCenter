@@ -7,15 +7,16 @@
 #!icon = https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/xianyu.png
 #!source = 9444670cb7c151f54cec22fcad54bada8359143670ac2f5ca725e729fa098039, c5529e0e6691f5723c62e84aca545602d2a7bebc55eb181e7744fec85e202eeb
 #!type = normal
-#!version = 1.0.0
-#!date = 2026-12-10 11:10
+#!version = 1.0.1
+#!date = 2026-12-10 13:07
 #!tag = 去广告, 闲鱼
 
 # 基于闲鱼 7.29.50 (60796085) 的 IPA 与 HAR 重写：
 # 1. home.circle.list 当前为 /2.0，不再使用上游的 /1.0；顶部频道改由开关控制。
 # 2. 首页信息流广告以普通 Item 卡片混排，按 idle_ad_type / idle_ad_cid / idleAdsTaskId 删除，不做全量清空。
 # 3. 个人页不再按旧索引 0/1/3 裁剪，改为按 sectionBizCode / template / 广告字段精确删除。
-# 4. amdc/mobileDispatch 是 IP 直连地址，保留 URL 正则，并补充 QQ/编码/版本号三组 UA 兜底。
+# 4. amdc/mobileDispatch 走请求级 Rewrite，避免 [Rule] 组合条件在部分 Loon 版本不生效。
+# 5. H5 回收页的 alimama_tuijian 推荐视频走独立媒体 CDN，增加精确 URL 拦截。
 
 [Argument]
 HideHomeTabs = switch,true,tag=[首页] 精简顶部频道,desc=仅保留关注、推荐与首页/回收主导航，关闭后恢复全部频道
@@ -26,11 +27,12 @@ CleanExtraPromos = switch,true,tag=[其他] 清理推荐位,desc=清理同城、
 [Rule]
 DOMAIN-KEYWORD,iyes.youku.com,REJECT
 DOMAIN,amdc.m.taobao.com,REJECT
-AND,((URL-REGEX,"^https?:\/\/.+\/amdc\/mobileDispatch"),(USER-AGENT,"*%E9%97%B2%E9%B1%BC*")),REJECT
-AND,((URL-REGEX,"^https?:\/\/.+\/amdc\/mobileDispatch"),(USER-AGENT,"*闲鱼*")),REJECT
-AND,((URL-REGEX,"^https?:\/\/.+\/amdc\/mobileDispatch"),(USER-AGENT,"*60796085*")),REJECT
 
 [Rewrite]
+# amdc 广告分发（IP 直连，不依赖 USER-AGENT）
+request if ${url} ~= /^https?:\/\/.+\/amdc\/mobileDispatch(?:\?|$)/i then reject_dict(200)
+# H5 回收页阿里妈妈推荐视频
+request if ${url} ~= /^https?:\/\/cloud\.video\.taobao\.com\/play\/.+[?&]sBizCode=alimama_tuijian(?:\.mp4)?(?:&|$)/i then reject(200)
 # 开屏、异步开屏与游戏激励广告
 request if ${url} ~= /^https?:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlecommerce\.(?:splash\.ads|splash\.async\.ads|game\.iaa\.ads)(?:\/|$)/i then reject_dict(200)
 # 搜索推荐、购买推荐与消息推荐（响应结构不适合直接删除时先短路请求）
