@@ -2,8 +2,8 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-10.r3
- * @Updated: 2026-12-10 13:40
+ * @Version: 2026-12-10.r2
+ * @Updated: 2026-12-10 13:31
  *
  * 适配版本：闲鱼 7.29.50 (60796085)
  * 证据来源：闲鱼 7.29.50 IPA、145/146 两份 HAR、当前上游 XianYu.lpx / goofish.js
@@ -29,13 +29,12 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-10.r3";
+  const SCRIPT_VERSION = "2026-12-10.r2";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
     CleanPersonalPage: true,
-    CleanExtraPromos: true,
-    PersonalLevelOnly: true
+    CleanExtraPromos: true
   };
 
   if (
@@ -75,7 +74,6 @@
   const cleanHomeFeed = on("CleanHomeFeed");
   const cleanPersonalPage = on("CleanPersonalPage");
   const cleanExtraPromos = on("CleanExtraPromos");
-  const personalLevelOnly = on("PersonalLevelOnly");
 
   let root;
   try {
@@ -99,7 +97,7 @@
   } else if (isHomeTabList(url)) {
     changed = cleanHomeTabResponse(root, hideHomeTabs) || changed;
   } else if (isPersonalPage(url)) {
-    changed = cleanPersonalResponse(root, cleanPersonalPage, cleanExtraPromos, personalLevelOnly) || changed;
+    changed = cleanPersonalResponse(root, cleanPersonalPage, cleanExtraPromos) || changed;
   } else if (isSearchResponse(url)) {
     changed = cleanSearchResponse(root, cleanExtraPromos) || changed;
   } else if (cleanExtraPromos) {
@@ -277,7 +275,7 @@
     return code === "main" || code === "recycle";
   }
 
-  function cleanPersonalResponse(object, cleanPage, cleanExtra, levelOnly) {
+  function cleanPersonalResponse(object, cleanPage, cleanExtra) {
     if (!cleanPage || !object.data || typeof object.data !== "object") return false;
     const data = object.data;
     const container = data.container && typeof data.container === "object"
@@ -287,24 +285,14 @@
 
     if (container) {
       if (Array.isArray(container.sections)) {
-        if (levelOnly) {
-          const onlyLevel = container.sections.filter(isPersonalLevelSection);
-          if (onlyLevel.length > 0 && onlyLevel.length !== container.sections.length) {
-            container.sections = onlyLevel;
-            didChange = true;
-          }
-        } else {
-          const next = container.sections.filter((section) => !isAdSection(section));
-          if (next.length !== container.sections.length) {
-            container.sections = next;
-            didChange = true;
-          }
+        const next = container.sections.filter((section) => !isAdSection(section));
+        if (next.length !== container.sections.length) {
+          container.sections = next;
+          didChange = true;
         }
       }
       if (Array.isArray(container.extSections)) {
-        const next = levelOnly
-          ? []
-          : container.extSections.filter((section) => !isAdSection(section));
+        const next = container.extSections.filter((section) => !isAdSection(section));
         if (next.length !== container.extSections.length) {
           container.extSections = next;
           didChange = true;
@@ -313,18 +301,9 @@
     }
 
     if (Array.isArray(data.extSections)) {
-      const next = levelOnly
-        ? []
-        : data.extSections.filter((section) => !isAdSection(section));
+      const next = data.extSections.filter((section) => !isAdSection(section));
       if (next.length !== data.extSections.length) {
         data.extSections = next;
-        didChange = true;
-      }
-    }
-
-    if (levelOnly && Array.isArray(data.container && data.container.homePagePopDatas)) {
-      if (data.container.homePagePopDatas.length > 0) {
-        data.container.homePagePopDatas = [];
         didChange = true;
       }
     }
@@ -337,18 +316,6 @@
     }
 
     return didChange;
-  }
-
-  function isPersonalLevelSection(section) {
-    if (!section || typeof section !== "object") return false;
-    const code = String(section.sectionBizCode || "");
-    const template = String(
-      (section.template && section.template.name) ||
-      (section.data && section.data.template && section.data.template.name) ||
-      ""
-    );
-    return code === "user2025" ||
-      /^(?:my_fy26_user_info|xianyu_home_fish_account_head_new_card_1027_d3)$/i.test(template);
   }
 
   function cleanSearchResponse(object, cleanExtra) {
