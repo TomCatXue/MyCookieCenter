@@ -15,6 +15,7 @@
 - 兼容 7.26.10 个人页 `recycle202511`（闲鱼回收）与 `card2025`（闲鱼币/社区卡片）section。
 - 开屏：拦截 `splash.ads`、`splash.async.ads` 与 `game.iaa.ads`。
 - 搜索、同城、关注、消息、商品详情：处理当前仍存在的推荐接口，并过滤新广告字段。
+- 融合 RuCu6：补齐出售推荐、我的页面 banner、闲鱼币信息流、H5 搜索页，以及 `amdc.taobao.net` / `amdc.wapa.taobao.com` 备用域名。
 - `amdc/mobileDispatch`：请求级 URL Rewrite 直接拦截，不依赖 USER-AGENT。
 - H5 回收页：拦截 `sBizCode=alimama_tuijian` 的阿里妈妈推荐视频。
 - 搜索广告视频：拦截 `video-sh.cloudvideocdn.taobao.com/mama_searchad_algo_upload/` 与 `mamasearchad.cloudvideocdn.taobao.com`。
@@ -62,5 +63,6 @@ https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/
 ## 边界
 
 - 第二份 HAR 实际是 `闲鱼币` WebView 页面，不是个人页；本插件只 MITM `acs.m.goofish.com` 与 `g-acs.m.goofish.com`，不伪装修复 H5 页面。
+- 融合时没有删除会员等级字段，以保留我们已回退确认的会员皮肤行为；工具箱借钱入口（`toolId=14`）按用户要求已删除。
 - 真实推荐接口的返回结构可能随服务端实验变化；真机回归时优先关闭 `CleanExtraPromos`，确认是否由某条推荐规则引起。
 - `game.iaa.ads` 被拦截后，游戏中心的激励广告可能不可用，这是“全量去广告”的预期副作用。
