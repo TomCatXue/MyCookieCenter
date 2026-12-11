@@ -239,7 +239,18 @@
         const id = String(item && item.circleId);
         return id === "1" || id === "2";
       });
+      next.forEach((item) => {
+        if (item && typeof item === "object") {
+          if (item.showType !== undefined) item.showType = "text";
+          if (item.showInfo && typeof item.showInfo === "object" && item.showInfo.titleImage !== undefined) {
+            delete item.showInfo.titleImage;
+          }
+        }
+      });
       if (next.length !== data.circleList.length) {
+        data.circleList = next;
+        didChange = true;
+      } else if (JSON.stringify(next) !== JSON.stringify(data.circleList)) {
         data.circleList = next;
         didChange = true;
       }
@@ -349,9 +360,12 @@
     if (cleanExtra && container) {
       didChange = removeLoanTool(container.sections) || didChange;
       didChange = removeLoanTool(container.extSections) || didChange;
+      didChange = removeNamedToolCards(container.sections) || didChange;
+      didChange = removeNamedToolCards(container.extSections) || didChange;
     }
     if (cleanExtra) {
       didChange = removeLoanTool(data.extSections) || didChange;
+      didChange = removeNamedToolCards(data.extSections) || didChange;
     }
 
     return didChange;
@@ -396,7 +410,8 @@
     );
     return (
       template === "idlefish_search_card_category_select" ||
-      template === "idlefish_search_spu_market_publish"
+      template === "idlefish_search_spu_market_publish" ||
+      template === "idlefish_seafood_vote"
     );
   }
 
@@ -441,6 +456,41 @@
         });
         if (next.length !== group.length) {
           group.splice(0, group.length, ...next);
+          changed = true;
+        }
+      });
+    });
+    return changed;
+  }
+
+  function removeNamedToolCards(sections) {
+    if (!Array.isArray(sections)) return false;
+    let changed = false;
+    sections.forEach((section) => {
+      const sectionCode = String(
+        (section && section.sectionBizCode) ||
+        (section && section.data && section.data.sectionBizCode) ||
+        ""
+      );
+      const template = String(
+        (section && section.template && section.template.name) ||
+        (section && section.data && section.data.template && section.data.template.name) ||
+        ""
+      );
+      if (!/^fish_my_tools_card$/i.test(sectionCode) && !/^fish_my_tools_card$/i.test(template)) return;
+      const tools = section && section.item;
+      if (!tools || typeof tools !== "object") return;
+      Object.keys(tools).forEach((key) => {
+        const tool = tools[key];
+        if (!tool || typeof tool !== "object") return;
+        const title = String(
+          (tool.exContent && tool.exContent.title) ||
+          tool.title ||
+          tool.name ||
+          ""
+        );
+        if (/^(?:现金签到|邀好友赚钱)$/.test(title)) {
+          delete tools[key];
           changed = true;
         }
       });
@@ -630,7 +680,7 @@
       (data && data.sectionBizCode) ||
       ""
     );
-    if (/^(?:recycle202511|card2025)$/i.test(sectionCode)) {
+    if (/^(?:recycle202511|card2025|fish_my_player_card)$/i.test(sectionCode)) {
       return true;
     }
     return /(?:advert|promotion|marketing|recommend|wanjia|huiwan|invite|game_banner)/i.test(sectionCode);
