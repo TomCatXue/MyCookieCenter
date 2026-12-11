@@ -8,7 +8,7 @@
 #!source = 9444670cb7c151f54cec22fcad54bada8359143670ac2f5ca725e729fa098039, c5529e0e6691f5723c62e84aca545602d2a7bebc55eb181e7744fec85e202eeb
 #!type = normal
 #!version = 1.1.0
-#!date = 2026-12-11 15:50
+#!date = 2026-12-11 15:53
 #!tag = 去广告, 闲鱼
 
 # 基于闲鱼 7.29.50 (60796085) 的 IPA 与 HAR 重写：
