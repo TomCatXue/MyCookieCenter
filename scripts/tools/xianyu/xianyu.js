@@ -2,8 +2,8 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-11.r1
- * @Updated: 2026-12-11 15:50
+ * @Version: 2026-12-10.r2
+ * @Updated: 2026-12-10 13:31
  *
  * 适配版本：闲鱼 7.29.50 (60796085)
  * 证据来源：闲鱼 7.29.50 IPA、145/146 两份 HAR、当前上游 XianYu.lpx / goofish.js
@@ -29,7 +29,7 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-11.r1";
+  const SCRIPT_VERSION = "2026-12-10.r2";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
@@ -185,33 +185,10 @@
       }
     }
 
-    if (cleanFeed && Array.isArray(data.sections)) {
-      const next = data.sections.filter((section) => !isLegacyHomeFeedAd(section));
-      if (next.length !== data.sections.length) {
-        data.sections = next;
-        didChange = true;
-      }
-    }
-
     if (cleanFeed) {
       if (Object.prototype.hasOwnProperty.call(data, "widgetReturnDO")) {
-        const widgetReturnDO = data.widgetReturnDO;
-        if (!widgetReturnDO || typeof widgetReturnDO !== "object") {
-          delete data.widgetReturnDO;
-          didChange = true;
-        } else {
-          const widget = widgetReturnDO.widgets && widgetReturnDO.widgets[0];
-          const channels = widget && widget.widgetDO && widget.widgetDO.channelDOList;
-          if (Array.isArray(channels) && channels.length > 0) {
-            const favorites = ["分类", "手机数码", "上门回收", "闲鱼鱼市", "闲鱼鉴别"];
-            const next = channels.filter((item) => favorites.indexOf(String(item && item.title)) !== -1);
-            next.sort((left, right) => favorites.indexOf(String(left && left.title)) - favorites.indexOf(String(right && right.title)));
-            if (next.length !== channels.length) {
-              widget.widgetDO.channelDOList = next;
-              didChange = true;
-            }
-          }
-        }
+        delete data.widgetReturnDO;
+        didChange = true;
       }
       if (Object.prototype.hasOwnProperty.call(data, "bannerReturnDO")) {
         delete data.bannerReturnDO;
@@ -239,18 +216,7 @@
         const id = String(item && item.circleId);
         return id === "1" || id === "2";
       });
-      next.forEach((item) => {
-        if (item && typeof item === "object") {
-          if (item.showType !== undefined) item.showType = "text";
-          if (item.showInfo && typeof item.showInfo === "object" && item.showInfo.titleImage !== undefined) {
-            delete item.showInfo.titleImage;
-          }
-        }
-      });
       if (next.length !== data.circleList.length) {
-        data.circleList = next;
-        didChange = true;
-      } else if (JSON.stringify(next) !== JSON.stringify(data.circleList)) {
         data.circleList = next;
         didChange = true;
       }
@@ -349,25 +315,6 @@
       }
     }
 
-    if (Array.isArray(container && container.sections)) {
-      const next = container.sections.filter((section) => !isLegacyPersonalSection(section));
-      if (next.length !== container.sections.length) {
-        container.sections = next;
-        didChange = true;
-      }
-    }
-
-    if (cleanExtra && container) {
-      didChange = removeLoanTool(container.sections) || didChange;
-      didChange = removeLoanTool(container.extSections) || didChange;
-      didChange = removeNamedToolCards(container.sections) || didChange;
-      didChange = removeNamedToolCards(container.extSections) || didChange;
-    }
-    if (cleanExtra) {
-      didChange = removeLoanTool(data.extSections) || didChange;
-      didChange = removeNamedToolCards(data.extSections) || didChange;
-    }
-
     return didChange;
   }
 
@@ -410,92 +357,8 @@
     );
     return (
       template === "idlefish_search_card_category_select" ||
-      template === "idlefish_search_spu_market_publish" ||
-      template === "idlefish_seafood_vote"
+      template === "idlefish_search_spu_market_publish"
     );
-  }
-
-  function isLegacyHomeFeedAd(section) {
-    const template = String(
-      (section && section.template && section.template.name) ||
-      ""
-    );
-    return /^(?:fish_home_advertise_card_d4|fish_home_content_card|fish_home_feeds_commodity_card_2|fish_home_feeds_pager_banner|fish_home_advertise_card_d4_clue|fish_home_advertise_card_d4_np_2026|fish_home_advertise_card_r3_2026)$/i.test(template);
-  }
-
-  function isLegacyPersonalSection(section) {
-    const template = String(
-      (section && section.template && section.template.name) ||
-      ""
-    );
-    return /^(?:my_fy25_slider|xianyu_home_fish_my_banner_card_2023|my_fy25_community)$/i.test(template);
-  }
-
-  function removeLoanTool(sections) {
-    if (!Array.isArray(sections)) return false;
-    let changed = false;
-    sections.forEach((section) => {
-      const template = String(
-        (section && section.template && section.template.name) ||
-        (section && section.data && section.data.template && section.data.template.name) ||
-        ""
-      );
-      if (!/^my_fy25_tools$/i.test(template)) return;
-      const tools = section && section.item && section.item.tool &&
-        section.item.tool.exContent && section.item.tool.exContent.tools;
-      if (!Array.isArray(tools)) return;
-      tools.forEach((group) => {
-        if (!Array.isArray(group)) return;
-        const next = group.filter((tool) => {
-          const toolId = String(
-            (tool && tool.exContent && tool.exContent.toolId) ||
-            (tool && tool.toolId) ||
-            ""
-          );
-          return toolId !== "14";
-        });
-        if (next.length !== group.length) {
-          group.splice(0, group.length, ...next);
-          changed = true;
-        }
-      });
-    });
-    return changed;
-  }
-
-  function removeNamedToolCards(sections) {
-    if (!Array.isArray(sections)) return false;
-    let changed = false;
-    sections.forEach((section) => {
-      const sectionCode = String(
-        (section && section.sectionBizCode) ||
-        (section && section.data && section.data.sectionBizCode) ||
-        ""
-      );
-      const template = String(
-        (section && section.template && section.template.name) ||
-        (section && section.data && section.data.template && section.data.template.name) ||
-        ""
-      );
-      if (!/^fish_my_tools_card$/i.test(sectionCode) && !/^fish_my_tools_card$/i.test(template)) return;
-      const tools = section && section.item;
-      if (!tools || typeof tools !== "object") return;
-      Object.keys(tools).forEach((key) => {
-        const tool = tools[key];
-        if (!tool || typeof tool !== "object") return;
-        const title = String(
-          (tool.exContent && tool.exContent.title) ||
-          tool.title ||
-          tool.name ||
-          ""
-        );
-        if (/^(?:现金签到|邀好友赚钱)$/.test(title)) {
-          delete tools[key];
-          changed = true;
-        }
-      });
-    });
-    return changed;
   }
 
   function cleanExtraResponse(object, target) {
@@ -680,7 +543,7 @@
       (data && data.sectionBizCode) ||
       ""
     );
-    if (/^(?:recycle202511|card2025|fish_my_player_card)$/i.test(sectionCode)) {
+    if (/^(?:recycle202511|card2025)$/i.test(sectionCode)) {
       return true;
     }
     return /(?:advert|promotion|marketing|recommend|wanjia|huiwan|invite|game_banner)/i.test(sectionCode);
