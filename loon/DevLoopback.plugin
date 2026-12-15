@@ -1,0 +1,18 @@
+#!name = 本机开发服务回环
+#!desc = 通过 include-tun 让指定 IPv4 网段进入 Loon TUN，打通本机开发服务的回环连接。
+#!author = bb
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/dev_loopback.png
+#!loon_version = 3.5.3(1007)
+#!source = e7d5ecf548114f6cf6e1514269962d131a4af0c3172f61dc729150b5d2638027, 37b01c1ae25e23043f89b1976033b97af4f0ac9bfaba17292612c267f8b0f26a
+#!type = normal
+#!version = 1.0.0
+#!date = 2026-12-15 14:30
+#!tag = 本机回环, 开发服务
+
+[General]
+ipv6-vif = off
+include-tun = 10.7.0.1/32
+
+[IP Rewrite]
+10.7.0.1 = reflect

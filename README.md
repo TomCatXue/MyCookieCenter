@@ -41,8 +41,11 @@ Loon 负责无感捕获与即时同步，呆呆面板 / 青龙面板负责脱机
 | <img src="icons/weread.png" height="16" /> | **微信读书活动任务** | 每日阅读、周二翻牌、周五限免 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/WeReadTasks.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/weread/"><strong>说明</strong></a></nobr> |
 | <img src="icons/xcz.png" height="16" /> | **西窗烛** | 会员标记注入解锁本地分支 (ddgksf2013 原作) | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/XczCandle.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/xcz/"><strong>说明</strong></a></nobr> |
 | <img src="icons/10086.png" height="16" /> | **移动云盘活动任务** | 每日签到 · 云朵 · 商品抢兑（预热） | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/YunDiskTasks.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/yundisk/"><strong>说明</strong></a></nobr> |
+| <img src="icons/dev_loopback.png" height="16" /> | **本机开发服务回环** | 让 `10.7.0.1/32` 进入 TUN 并 reflect 回环 (bb 原作) | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DevLoopback.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 
 > `DaiDaiPanel.plugin` 的开关默认开启，可单独关闭不需要的业务；微信读书要先打开「我」的页面，再打开「周二翻牌」页面才能捕获完整凭据。
+
+> **本机开发服务回环**：bb 原作，上游 `ios151/Rewrite` 已下架；当前留存版经 Wayback 快照与公开镜像交叉核对，要求 Loon `>= 3.5.3 (1007)`。
 
 > **TestFlight 中转**：请求本地应答 `http://tf-relay.test`、多账号索引合并与详情缓存，并每 5 分钟自动续期会话；脚本运行时跟随 [ScriptingApp 原版](https://github.com/ScriptingApp/Community-Scripts) 并自动修补 Loon 兼容层，要求 Loon `>= 3.5.1 (983)`。多账号中转可能违反 Apple 服务条款，账号风险由使用者自行承担。详见 [`scripts/tools/testflight-relay/`](./scripts/tools/testflight-relay/)。
 

@@ -25,6 +25,7 @@
 | [**MiguMusic.plugin**](./MiguMusic.plugin) (v1.0.1) | **去广告**：关闭开屏与运营广告、清空营销位、注入 no_ads 权益、拦截推广 SDK | 规则型，无需开关 |
 | [`XczCandle.plugin`](./XczCandle.plugin) (v1.0.0) | 西窗烛：会员标记注入，解锁客户端本地会员分支（ddgksf2013 原作，上游已下架留存版） | 规则型，无需开关 |
 | [`APNsProxy.plugin`](./APNsProxy.plugin) (v1.0.0) | APNs 分流：Apple 推送流量走代理，解决大陆网络下 Telegram/WhatsApp 退后台收不到推送（Muse 原作） | 规则型，无需开关 |
+| [`DevLoopback.plugin`](./DevLoopback.plugin) (v1.0.0) | 本机开发服务回环：通过 `include-tun` 让 `10.7.0.1/32` 进入 TUN，并以 `IP Rewrite` reflect 回环（bb 原作，上游已下架留存版） | 规则型，无需开关 |
 
 ## 使用
 
@@ -33,6 +34,14 @@ Loon → 插件 → 右上角 **+** → 粘贴插件 Raw 地址即可：
 ```text
 https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DaiDaiPanel.plugin
 ```
+
+## 本机开发服务回环
+
+- 安装地址：`https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DevLoopback.plugin`
+- 适用版本：Loon `3.5.3 (1007)` 及以上
+- 配置内容：`[General]` 写入 `ipv6-vif = off`、`include-tun = 10.7.0.1/32`，`[IP Rewrite]` 写入 `10.7.0.1 = reflect`
+- 使用方式：导入并启用插件后重连一次 Loon，使 `10.7.0.1/32` 进入 TUN 并反射回本机
+- 来源说明：bb 原作，原仓库 `ios151/Rewrite` 已下架；本仓库留存版与 Wayback 2026-12-13 快照及公开镜像逐字节核对，功能段未改动
 
 ## 核心架构：一 App 一脚本与抓取即同步
 
