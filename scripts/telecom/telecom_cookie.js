@@ -13,8 +13,21 @@
  * @Date: 2026-10-21
  */
 
+const SCRIPT_VERSION = "2026-12-18.r1";
 const $ = new Env("中国电信 · 凭据捕获");
 const NOTIFY_GAP_MS = 10 * 1000;
+
+function getHeader(headers, name) {
+    const target = String(name).toLowerCase();
+    for (const key in (headers || {})) {
+        if (String(key).toLowerCase() === target) return headers[key];
+    }
+    return "";
+}
+
+function safeDecode(str) {
+    try { return decodeURIComponent(str); } catch (e) { return str; }
+}
 
 const STORAGE_KEYS = {
     // 5G会员
@@ -36,11 +49,19 @@ const STORAGE_KEYS = {
 };
 
 (function main() {
+    $.log(`[电信捕获] 脚本版本 ${SCRIPT_VERSION}`);
     if (typeof $request === "undefined" && typeof $response === "undefined") {
         $.log("[ERROR] 本脚本仅作为 http-request / http-response 重写脚本运行");
         $.done();
         return;
     }
+
+    let finished = false;
+    const finish = () => {
+        if (finished) return;
+        finished = true;
+        $.done();
+    };
 
     const isReq = typeof $request !== "undefined";
     const isResp = typeof $response !== "undefined";
@@ -57,8 +78,7 @@ const STORAGE_KEYS = {
     // 1. 【5G会员与权益商城】(bestpay.cn / bestpay.com.cn)
     // =========================================================================
     if (/bestpay\.(com\.)?cn/i.test(url)) {
-        handleBestpay(url, headers, body);
-        $.done();
+        handleBestpay(url, headers, body, finish);
         return;
     }
 
@@ -68,7 +88,7 @@ const STORAGE_KEYS = {
     if (/(waphub|wappark)\.189\.cn/i.test(url)) {
         if (isReq) handleRightsRequest(url, headers, body);
         if (isResp) handleRightsResponse(url, headers, body);
-        $.done();
+        finish();
         return;
     }
 
@@ -77,22 +97,22 @@ const STORAGE_KEYS = {
     // =========================================================================
     if (/wx\.sx\.189\.cn/i.test(url)) {
         handleShanxi(url, headers);
-        $.done();
+        finish();
         return;
     }
 
-    $.done();
+    finish();
 })();
 
 // -----------------------------------------------------------------------------
 // 5G会员处理逻辑
 // -----------------------------------------------------------------------------
-function handleBestpay(url, headers, body) {
+function handleBestpay(url, headers, body, onFinish) {
     let capturedSessionKey = getQueryParam(url, "sessionKey") || getQueryParam(url, "sessionkey");
     let capturedProductNo = getQueryParam(url, "productNo") || getQueryParam(url, "phoneNo");
     let capturedAct = getQueryParam(url, "activityNo") || getQueryParam(url, "activityId");
 
-    const headerSession = headers["sessionkey"] || headers["sessionKey"] || headers["SessionKey"];
+    const headerSession = getHeader(headers, "sessionkey");
     if (headerSession) capturedSessionKey = headerSession;
 
     if (body) {
@@ -169,7 +189,9 @@ function handleBestpay(url, headers, body) {
             $.setdata(String(Date.now()), STORAGE_KEYS.LAST_NOTIFY_TIME);
             $.msg("中国电信 · 5G会员", sub, lines.join("\n"));
             $.log(`[电信5G会员] ${sub}`);
+            if (onFinish) onFinish();
         });
+        return;
     } else if (capturedSessionKey) {
         const last = Number($.getdata(STORAGE_KEYS.LAST_NOTIFY_TIME) || 0);
         if (Date.now() - last >= NOTIFY_GAP_MS) {
@@ -180,6 +202,7 @@ function handleBestpay(url, headers, body) {
                 `• 账号: ${maskedPhone}\n• SessionKey: ${capturedSessionKey.slice(0, 8)}...`);
         }
     }
+    if (onFinish) onFinish();
 }
 
 // -----------------------------------------------------------------------------
@@ -190,8 +213,8 @@ function handleRightsRequest(url, headers, body) {
     let existing = {};
     try { existing = JSON.parse(raw || "{}"); } catch (e) {}
 
-    let sign = headers["sign"] || headers["Sign"] || "";
-    let cookie = headers["Cookie"] || headers["cookie"] || "";
+    let sign = getHeader(headers, "sign");
+    let cookie = getHeader(headers, "cookie");
 
     const isDebounced = existing.sign && sign === existing.sign && (Date.now() - (existing.updateTime || 0) < 3 * 60 * 1000);
     if (isDebounced) return;
@@ -251,7 +274,7 @@ function handleRightsResponse(url, headers, body) {
 // -----------------------------------------------------------------------------
 function handleShanxi(url, headers) {
     if (!url.includes("/sx_ai_benefit/h5/HD")) return;
-    const cookie = headers["Cookie"] || headers["cookie"];
+    const cookie = getHeader(headers, "cookie");
     if (!cookie) return;
 
     const oldCookie = $.getdata(STORAGE_KEYS.SX_COOKIE);
@@ -332,16 +355,16 @@ function getDaidaiConfig() {
         const mHost = argStr.match(/(?:^|[&?])(?:host|daidai_url)=([^&]+)/i);
         const mKey = argStr.match(/(?:^|[&?])(?:key|daidai_key)=([^&]+)/i);
         const mSec = argStr.match(/(?:^|[&?])(?:secret|daidai_secret)=([^&]+)/i);
-        if (mHost && decodeURIComponent(mHost[1]).trim()) {
-            hostRaw = decodeURIComponent(mHost[1]).trim();
+        if (mHost && safeDecode(mHost[1]).trim()) {
+            hostRaw = safeDecode(mHost[1]).trim();
             $.setdata(hostRaw, "daidai_panel_host");
         }
-        if (mKey && decodeURIComponent(mKey[1]).trim()) {
-            appKey = decodeURIComponent(mKey[1]).trim();
+        if (mKey && safeDecode(mKey[1]).trim()) {
+            appKey = safeDecode(mKey[1]).trim();
             $.setdata(appKey, "daidai_panel_app_key");
         }
-        if (mSec && decodeURIComponent(mSec[1]).trim()) {
-            appSecret = decodeURIComponent(mSec[1]).trim();
+        if (mSec && safeDecode(mSec[1]).trim()) {
+            appSecret = safeDecode(mSec[1]).trim();
             $.setdata(appSecret, "daidai_panel_app_secret");
         }
     }
@@ -388,13 +411,15 @@ function syncToDaidaiTelecom({ phone, sessionKey }, cb) {
     }
 
     let called = false;
+    let timer = null;
     const safeCb = (res) => {
         if (called) return;
         called = true;
+        if (timer) clearTimeout(timer);
         if (cb) cb(res);
     };
 
-    setTimeout(() => {
+    timer = setTimeout(() => {
         safeCb({ ok: false, reason: "同步请求超时(3.5s)" });
     }, 3500);
 

@@ -45,6 +45,9 @@ const DATE_FRESHNESS_SKIP_PLUGINS = ['ChinaMobileRenew.plugin'];
 const DATE_FRESHNESS_TOLERANCE_MINUTES = 5;
 const DATE_FRESHNESS_TOLERANCE_MS = DATE_FRESHNESS_TOLERANCE_MINUTES * 60 * 1000;
 
+/** 「#!date 在未来」只容忍 1 分钟时钟偏差，不能复用落后容差 */
+const FUTURE_DATE_TOLERANCE_MS = 60 * 1000;
+
 /**
  * 视为「实际规则行」的行首关键字。
  * 只有这些行里出现的 ${开关名} 才算接线，注释行与 [Argument] 段本身都不算。
@@ -53,18 +56,40 @@ const RULE_LINE_PREFIXES = ['request', 'response', 'cron', 'http-request', 'http
 
 /**
  * 每个 loon/*.plugin 必须声明的头部字段。
- * author / homepage 属于可选项，见 OPTIONAL_PLUGIN_FIELDS。
+ * author / homepage / icon / source / type 缺失时先以提示报告，不阻断校验。
  */
 const REQUIRED_PLUGIN_FIELDS = ['name', 'desc', 'version', 'date'];
-
-/** 可选头部字段：缺失不算失败，仅在 --verbose 时以次级样式提示 */
-const OPTIONAL_PLUGIN_FIELDS = ['author', 'homepage'];
 
 /** 本仓库 raw 地址前缀 */
 const REPO_RAW_PREFIX = 'raw.githubusercontent.com/TomCatXue/MyCookieCenter/';
 
 /** 本仓库 GitHub 仓库标识（第三方 URL 检查时排除） */
 const REPO_GITHUB_SLUG = 'tomcatxue/mycookiecenter';
+
+/** [Rule] 段允许的策略；REJECT 系列与 DIRECT / PROXY */
+const ALLOWED_RULE_POLICIES = new Set([
+  'DIRECT',
+  'REJECT',
+  'REJECT-TINYGIF',
+  'REJECT-DROP',
+  'REJECT-NO-DROP',
+  'PROXY',
+]);
+
+/** [Rule] 行尾允许的修饰符；判断策略时先剥掉这些 token */
+const RULE_POLICY_MODIFIERS = new Set(['no-resolve', 'force-remote-dns', 'dns-failed']);
+
+/** Loon 插件允许的段名；大小写必须与官方一致 */
+const ALLOWED_PLUGIN_SECTIONS = new Set([
+  'General',
+  'Rule',
+  'Rewrite',
+  'Script',
+  'Host',
+  'MitM',
+  'Argument',
+  'IP Rewrite',
+]);
 
 /** 第三方 URL 探测超时（毫秒） */
 const NETWORK_CHECK_TIMEOUT_MS = 10_000;
@@ -225,6 +250,19 @@ export function scriptHash(relativePath) {
   }
 }
 
+/** 对任意文本计算 SHA-256 小写 hex；用于 #!source 的 README URL 校验 */
+function sha256Hex(text) {
+  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** #!source 对应的两种 README raw URL：refs/heads/main 与 main */
+function pluginSourceUrls(name) {
+  return [
+    `https://${REPO_RAW_PREFIX}refs/heads/main/loon/${name}`,
+    `https://${REPO_RAW_PREFIX}main/loon/${name}`,
+  ];
+}
+
 /** 提取插件里所有 img_url 引用（兼容带引号与不带引号两种写法） */
 function extractImageUrls(content) {
   const urls = [];
@@ -307,6 +345,65 @@ function checkJsSyntax() {
   return {
     status: failures.length ? 'fail' : 'pass',
     summary: `${files.length} 个文件`,
+    details: failures.map((line) => red(line)),
+  };
+}
+
+/**
+ * Loon 插件加载的脚本运行在经典非模块环境，不允许顶层 import / export（ESM 语法）。
+ * 若脚本同时需要被 Node 测试引用，应使用 `if (typeof module !== 'undefined' && module.exports)`。
+ */
+export function checkLoonScriptCompatibility(plugins, checkSource) {
+  const referenced = new Set();
+  for (const plugin of plugins) {
+    for (const url of extractScriptUrls(plugin.content)) {
+      const resolved = rawUrlToRepoPath(url);
+      if (!resolved || resolved.error || !resolved.relativePath) continue;
+      if (checkSource || repoPathExists(resolved.relativePath)) {
+        referenced.add(resolved.relativePath);
+      }
+    }
+  }
+
+  const failures = [];
+  for (const relativePath of [...referenced].sort()) {
+    const source = checkSource ? checkSource(relativePath) : readText(relativePath);
+    if (source === null) continue;
+    const result = spawnSync(
+      process.execPath,
+      ['--input-type=commonjs', '--check', '-'],
+      { encoding: 'utf8', input: source },
+    );
+    if (result.status !== 0) {
+      const msg = (result.stderr || result.stdout || '')
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(' ');
+      failures.push(`${relativePath}  含 Loon 不支持的模块语法（请勿使用顶层 import/export）：${msg}`);
+    }
+  }
+
+  return {
+    status: failures.length ? 'fail' : 'pass',
+    summary: `${referenced.size} 个 Loon 脚本`,
+    details: failures.map((line) => red(line)),
+  };
+}
+
+function checkBoxJsJson() {
+  const files = walkFiles('boxjs', (name) => name.endsWith('.json')).sort();
+  const failures = [];
+  for (const file of files) {
+    try {
+      JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+      failures.push(`${toRepoPath(file)}  ${error.message}`);
+    }
+  }
+  return {
+    status: failures.length ? 'fail' : 'pass',
+    summary: `${files.length} 个订阅文件`,
     details: failures.map((line) => red(line)),
   };
 }
@@ -698,7 +795,7 @@ function parseMinuteStamp(value) {
   return Number.isFinite(time) ? time : null;
 }
 
-function checkPluginDateFreshness(plugins) {
+export function checkPluginDateFreshness(plugins) {
   const failures = [];
 
   for (const plugin of plugins) {
@@ -706,6 +803,11 @@ function checkPluginDateFreshness(plugins) {
 
     const pluginDate = plugin.headers.get('date');
     if (!pluginDate) continue; // 缺失交给「插件元数据」检查报告
+
+    const pluginTime = parseMinuteStamp(pluginDate);
+    if (pluginTime !== null && pluginTime - Date.now() > FUTURE_DATE_TOLERANCE_MS) {
+      failures.push(`${plugin.name}  插件 date=${pluginDate} 在未来`);
+    }
 
     // 只比较本仓库脚本；第三方 URL 由「第三方 URL 可达性」检查覆盖
     const scriptPaths = [
@@ -739,7 +841,6 @@ function checkPluginDateFreshness(plugins) {
     if (!times.length) continue; // 脚本尚未提交，无从比较
 
     const latest = times.sort().pop();
-    const pluginTime = parseMinuteStamp(pluginDate);
     const latestTime = parseMinuteStamp(latest);
 
     // 无法解析时间格式时退回字符串比较，避免静默放过
@@ -770,7 +871,7 @@ function checkPluginDateFreshness(plugins) {
 
 function checkPluginMetadata(plugins) {
   const failures = [];
-  const notes = [];
+  const warnings = [];
 
   for (const plugin of plugins) {
     const missing = REQUIRED_PLUGIN_FIELDS.filter((field) => !plugin.headers.get(field));
@@ -778,10 +879,138 @@ function checkPluginMetadata(plugins) {
       failures.push(`${plugin.name}  缺少：${missing.map((field) => `#!${field}`).join(', ')}`);
     }
 
-    // 可选字段缺失不算故障，仅在 --verbose 时提示
+    const type = plugin.headers.get('type');
+    if (!type) {
+      warnings.push(`${plugin.name}  缺 #!type`);
+    } else if (type !== 'normal') {
+      failures.push(`${plugin.name}  #!type=${type}（应为 normal）`);
+    }
+
+    const icon = plugin.headers.get('icon');
+    if (!icon) {
+      warnings.push(`${plugin.name}  缺 #!icon`);
+    } else if (!/^https?:\/\//i.test(icon)) {
+      failures.push(`${plugin.name}  #!icon 不是 http(s) URL`);
+    }
+
+    for (const field of ['author', 'homepage']) {
+      if (!plugin.headers.get(field)) warnings.push(`${plugin.name}  缺 #!${field}`);
+    }
+
     if (VERBOSE) {
-      for (const field of OPTIONAL_PLUGIN_FIELDS) {
-        if (!plugin.headers.get(field)) notes.push(`${plugin.name}  未标 #!${field}`);
+      for (const field of ['system', 'loon_version']) {
+        if (!plugin.headers.get(field)) warnings.push(`${plugin.name}  缺 #!${field}`);
+      }
+    }
+
+    const source = plugin.headers.get('source');
+    if (!source) {
+      warnings.push(`${plugin.name}  缺 #!source`);
+    } else {
+      const values = source.split(',').map((value) => value.trim()).filter(Boolean);
+      const invalid = values.filter((value) => !/^[0-9a-f]{64}$/.test(value));
+      if (invalid.length) {
+        failures.push(`${plugin.name}  #!source 非 64 位小写 hex：${invalid.join(', ')}`);
+      } else {
+        const expected = pluginSourceUrls(plugin.name).map((url) => ({ url, hash: sha256Hex(url) }));
+        const matched = expected.filter((entry) => values.includes(entry.hash));
+        if (!matched.length) {
+          failures.push(
+            `${plugin.name}  #!source 与 README URL 不匹配（期望 ${expected.map((entry) => entry.hash).join(' / ')}）`,
+          );
+        } else if (values.length < expected.length) {
+          const missingHashes = expected
+            .filter((entry) => !values.includes(entry.hash))
+            .map((entry) => entry.hash);
+          warnings.push(`${plugin.name}  #!source 缺少 URL 形式：${missingHashes.join(' / ')}`);
+        }
+        if (values.length > expected.length) {
+          warnings.push(`${plugin.name}  #!source 有 ${values.length} 个值（预期 ${expected.length} 个）`);
+        }
+      }
+    }
+  }
+
+  const details = [
+    ...failures.map((line) => red(line)),
+    ...warnings.map((line) => yellow(line)),
+  ];
+
+  return {
+    status: failures.length ? 'fail' : warnings.length ? 'warn' : 'pass',
+    summary: `${plugins.length} 个插件（${failures.length} 错误，${warnings.length} 提示）`,
+    details,
+  };
+}
+
+/** 按 [Section] 切分插件内容，保留行号；段名保持原始大小写 */
+function splitPluginSections(content) {
+  const sections = new Map();
+  let current = '';
+
+  content.split(/\r?\n/).forEach((text, index) => {
+    const match = /^\s*\[([^\]]+)\]\s*$/.exec(text);
+    if (match) {
+      current = match[1];
+      if (!sections.has(current)) sections.set(current, []);
+      return;
+    }
+
+    if (!sections.has(current)) sections.set(current, []);
+    sections.get(current).push({ text, line: index + 1 });
+  });
+
+  return sections;
+}
+
+export function checkPluginSyntax(plugins) {
+  const failures = [];
+
+  for (const plugin of plugins) {
+    const sections = splitPluginSections(plugin.content);
+
+    for (const section of sections.keys()) {
+      if (!section) continue;
+      if (!ALLOWED_PLUGIN_SECTIONS.has(section)) {
+        failures.push(`${plugin.name}  段名错误：[${section}]`);
+      }
+    }
+
+    for (const { text, line } of sections.get('Script') || []) {
+      const trimmed = text.trim();
+      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+
+      if (/\bscript-path\s*=/.test(trimmed)) {
+        failures.push(`${plugin.name}:${line}  旧语法 script-path=`);
+      }
+      if (/\brequires-body\b/.test(trimmed)) {
+        failures.push(`${plugin.name}:${line}  旧字段 requires-body`);
+      }
+      if (/\bimg-url\b/.test(trimmed)) {
+        failures.push(`${plugin.name}:${line}  旧字段 img-url`);
+      }
+      if (/(?:^|[,\s])enabled\s*=/.test(trimmed)) {
+        failures.push(`${plugin.name}:${line}  旧字段 enabled=`);
+      }
+      if (/(?:^|[,\s])argument\s*=/.test(trimmed)) {
+        failures.push(`${plugin.name}:${line}  旧字段 argument=`);
+      }
+
+      if (/^response\b/.test(trimmed)) {
+        if (!/\$\{url\}/.test(trimmed) && !/\$\{request\.url\}/.test(trimmed)) {
+          failures.push(`${plugin.name}:${line}  Response Script 缺 URL Guard`);
+        }
+        if (/^response\s+(then\s+)?script\(/.test(trimmed)) {
+          failures.push(`${plugin.name}:${line}  Response Script 缺 if 条件`);
+        }
+      }
+    }
+
+    for (const { text, line } of sections.get('Rewrite') || []) {
+      const trimmed = text.trim();
+      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith(';')) continue;
+      if (trimmed.startsWith('^')) {
+        failures.push(`${plugin.name}:${line}  旧版 Rewrite 语法（^url ...）`);
       }
     }
   }
@@ -789,7 +1018,72 @@ function checkPluginMetadata(plugins) {
   return {
     status: failures.length ? 'fail' : 'pass',
     summary: `${plugins.length} 个插件`,
-    details: [...failures.map((line) => red(line)), ...notes.map((line) => dim(line))],
+    details: failures.map((line) => red(line)),
+  };
+}
+
+/** 去掉 Rule / MitM 行尾的 # 或 // 注释，避免把注释当成策略 */
+function stripRuleComment(line) {
+  return line.split('#')[0].split('//')[0].trim();
+}
+
+export function checkPluginRuleBoundaries(plugins) {
+  const failures = [];
+  const warnings = [];
+
+  for (const plugin of plugins) {
+    const sections = splitPluginSections(plugin.content);
+
+    for (const { text, line } of sections.get('Rule') || []) {
+      const trimmed = stripRuleComment(text);
+      if (!trimmed) continue;
+
+      const tokens = trimmed.split(',').map((token) => token.trim()).filter(Boolean);
+      if (!tokens.length) continue;
+
+      const isFinal = ['FINAL', 'MATCH'].includes(tokens[0].toUpperCase());
+      if (tokens.length <= 2 && !isFinal) continue; // 未写策略，默认 DIRECT
+
+      let policyIndex = tokens.length - 1;
+      if (RULE_POLICY_MODIFIERS.has(tokens[policyIndex])) {
+        // type,value,no-resolve → 未写显式策略，默认 DIRECT
+        if (tokens.length <= 3) continue;
+        policyIndex -= 1;
+      }
+      const policy = tokens[policyIndex];
+
+      if (!ALLOWED_RULE_POLICIES.has(policy)) {
+        failures.push(`${plugin.name}:${line}  Rule 策略 "${policy}" 不在允许列表`);
+      }
+    }
+
+    const mitmLines = [...(sections.get('MitM') || []), ...(sections.get('MITM') || [])];
+    for (const { text, line } of mitmLines) {
+      const trimmed = stripRuleComment(text);
+      if (!trimmed) continue;
+
+      const match = /^hostname\s*=\s*(.*)$/.exec(trimmed);
+      if (!match) continue;
+
+      const hosts = match[1].split(',').map((host) => host.trim()).filter(Boolean);
+      if (hosts.includes('*')) {
+        failures.push(`${plugin.name}:${line}  MitM 使用裸 *`);
+      }
+      for (const host of hosts) {
+        if (/^\*\.(com|cn|net|org|io|co|me|tv)$/i.test(host)) {
+          warnings.push(`${plugin.name}:${line}  MitM 通配过宽：${host}`);
+        }
+      }
+    }
+  }
+
+  return {
+    status: failures.length ? 'fail' : warnings.length ? 'warn' : 'pass',
+    summary: `${plugins.length} 个插件`,
+    details: [
+      ...failures.map((line) => red(line)),
+      ...warnings.map((line) => yellow(line)),
+    ],
   };
 }
 
@@ -971,10 +1265,14 @@ function checkTableWidth() {
 
 const checks = [
   { name: 'JS 语法', run: checkJsSyntax },
+  { name: 'Loon 脚本非 ESM 兼容性', run: () => checkLoonScriptCompatibility(pluginList) },
+  { name: 'BoxJS JSON 语法', run: checkBoxJsJson },
   { name: 'Python 语法', run: checkPythonSyntax },
   { name: '插件脚本引用完整性', run: () => checkPluginReferences(pluginList) },
   { name: '缓存参数 ?v=', run: () => checkCacheBusting(pluginList) },
   { name: '插件元数据', run: () => checkPluginMetadata(pluginList) },
+  { name: '插件段名与脚本语法', run: () => checkPluginSyntax(pluginList) },
+  { name: '插件 Rule / MitM 边界', run: () => checkPluginRuleBoundaries(pluginList) },
   { name: '文档版本号一致性', run: () => checkDocVersions(pluginList) },
   { name: '插件在 README 中被收录', run: () => checkPluginsInReadme(pluginList) },
   { name: '文档死链', run: checkDeadLinks },
@@ -986,14 +1284,14 @@ const checks = [
 
 const pluginList = listPlugins();
 
-console.log();
-console.log(bold(cyan('MyCookieCenter 仓库校验')));
-console.log(dim(`仓库根目录：${ROOT}`));
 /**
  * 仅当作为入口脚本直接运行时才执行校验。
  * 被 tools/sync-cache-bust.mjs 等模块 import 时应保持静默，只提供导出的工具函数。
  */
 async function runChecks() {
+  console.log();
+  console.log(bold(cyan('MyCookieCenter 仓库校验')));
+  console.log(dim(`仓库根目录：${ROOT}`));
   console.log();
 
   const results = [];

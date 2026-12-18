@@ -33,7 +33,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 | [`linli.py`](./linli.py) | **林里** | `10 10 * * *`<br>(每天 10:10) | **微信小程序** | **`YYB_SERVER`**<br>+ `LINLI_STORE_ID`<br>+ `LINLI_ACTIVITY_ID` | YYB 取码 → 企迈静默登录 → 林里签到。门店和签到活动是企迈业务参数，取码不能替代；需从签到页请求中抓取一次。 |
 | [`bibisheng.py`](./bibisheng.py) | **笔笔省** | `30 7 * * *`<br>(每天 07:30) | **微信小程序** | **`YYB_SERVER`** | YYB 取码 → `jscode` 会话 → 天天领券列表 → 领取每日免费券。 |
 | [`miniso.py`](./miniso.py) | **名创优品** | `30 8 * * *`<br>(每天 08:30) | **微信小程序** | **`YYB_SERVER`** | YYB 取码 → AES 登录 → skey 缓存 → 每日签到与 mini 币差值。 |
-| [`ydyp.js`](./ydyp.js) | **移动云盘** | 见下方说明 | **中国移动** | **`YDYP_AUTH`**<br>+ `YDYP_MODE`<br>+ `YDYP_EXCHANGE_PRIZES` | 单脚本双模式：`sign` 签到+云朵+任务中心+翻倍/复活卡/膨胀/备份；`exchange` 0/10/16 点抢兑（前 1 分钟预热+滑块）。 |
+| [`ydyp.js`](./ydyp.js) | **移动云盘** | `0 8 * * *` / `59 9,15,23 * * *` | **中国移动** | **`YDYP_AUTH`**<br>+ `YDYP_MODE`<br>+ `YDYP_EXCHANGE_PRIZES` | 单脚本双模式：`sign` 签到+云朵+任务中心+翻倍/复活卡/膨胀/备份；`exchange` 0/10/16 点抢兑（前 1 分钟预热+滑块）。 |
 
 ---
 
@@ -194,7 +194,7 @@ python -m py_compile ql_script/linli.py ql_script/bibisheng.py ql_script/miniso.
   {"vid":"12345678","skey":"...","refreshToken":"...","deviceId":"..."}
   ```
   或简写：`vid#skey#refreshToken#deviceId`
-> **💡 脱机自愈**：只要包含 `refreshToken` 与 `deviceId`，脚本内置 S-box 引擎在 skey 过期时自动静默换发，永久脱机免重新抓包。
+> **💡 脱机自愈**：只要包含 `refreshToken` 与 `deviceId`，脚本内置 S-box 引擎在 `skey` 过期时自动静默换发并按 `vid` 存入 `weread_session.json`；奖励偏好支持 `WEREAD_PREFER_COIN` 或 JSON 内的 `prefer_coin` 字段。
 
 ---
 

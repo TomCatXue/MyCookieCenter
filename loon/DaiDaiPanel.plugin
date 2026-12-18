@@ -1,18 +1,19 @@
 #!name = 呆呆面板
-#!desc = 捕获微信读书、扫描全能王和中国电信凭据并同步。
+#!desc = 捕获微信读书、移动云盘、扫描全能王和中国电信凭据并同步。
 #!author = TomCatXue
 #!homepage = https://github.com/TomCatXue/MyCookieCenter
 #!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/daidai.png
 #!tag = 签到, Cookie, 凭据捕获, 呆呆面板, Dumb-Panel
 #!source = 984839a0f1415b0ecadb23343041b45ca2752804d82828ccca6c3ea66219cc2d, b188457ceff1ac86cbc84f8a2dbb73b9e0f47a30d111a0538877a1092453da5c
 #!type = normal
-#!version = 1.0.7
-#!date = 2026-11-21 14:40
+#!version = 1.1.0
+#!date = 2026-12-18 16:48
 
 # =================== 1. 独立业务开关 (开启即代表捕获并就地同步) ===================
 
 [Argument]
 weread = switch,true,tag=微信读书,desc=打开微信读书 App 进「我」或「翻牌/限免」自动触发抓取并就地同步至呆呆面板 WEREAD_AUTH
+yundisk = switch,true,tag=移动云盘,desc=打开移动云盘 App 首页或签到领云朵页自动捕获 Authorization/设备令牌/UA 并同步呆呆面板 YDYP_AUTH
 camscanner = switch,true,tag=扫描全能王,desc=打开扫描全能王 App 进个人中心触发静默抓取并就地同步至呆呆面板 camscanner_data
 telecom = switch,true,tag=中国电信,desc=打开电信营业厅或小程序，自动捕获 5G会员 SessionKey、等级权益 sign 与活动福利凭据
 
@@ -25,17 +26,21 @@ daidai_secret = input,"",tag=呆呆面板AppSecret(可选),desc=填入 Open API 
 
 [Script]
 # --- 1. 【微信读书】凭据捕获与就地同步 (联动 weread 开关) ---
-request if ${url} ~= /^https?:\/\/(i\.)?weread\.qq\.com\/(flip-card-game|user\/|feature|free\/library|checkfreequalify|login)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/weread/weread_cookie.js?v=7a55ec4b") with enable=${weread}, tag="微信读书·凭据捕获", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png"
-response if ${url} ~= /^https?:\/\/i\.weread\.qq\.com\/login/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/weread/weread_cookie.js?v=7a55ec4b") with enable=${weread}, tag="微信读书·登录回填", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png"
+request if ${url} ~= /^https?:\/\/(i\.)?weread\.qq\.com\/(flip-card-game|user\/|feature|free\/library|checkfreequalify|login)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/weread/weread_cookie.js?v=0c966ee0", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${weread}, tag="微信读书·凭据捕获", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png"
+response if ${url} ~= /^https?:\/\/i\.weread\.qq\.com\/login/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/weread/weread_cookie.js?v=0c966ee0", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${weread}, tag="微信读书·登录回填", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/weread.png"
 
-# --- 2. 【扫描全能王】凭据捕获与就地同步 (联动 camscanner 开关) ---
-request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/get_user_attribute/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/camscanner/camscanner.cookie.js?v=4b221ef6") with enable=${camscanner}, tag="扫描全能王·凭据捕获", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"
+# --- 2. 【移动云盘】凭据捕获与就地同步 (联动 yundisk 开关) ---
+request if ${url} ~= /^https?:\/\/user-njs\.yun\.139\.com\/user\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/yundisk.cookie.js?v=d676af59", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${yundisk}, tag="移动云盘·凭据捕获", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
+request if ${url} ~= /^https?:\/\/mrp\.mcloud\.139\.com\/ycloud\/signin\/page\/receiveV3/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/yundisk/yundisk.cookie.js?v=d676af59", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${yundisk}, tag="移动云盘·设备令牌捕获", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
 
-# --- 3. 【中国电信】凭据捕获 (联动 telecom 开关) ---
-request if ${url} ~= /^https?:\/\/(cdn\.bestpay\.cn\/marketing\/telecom\.member\.config\.json|mapi-h5\.bestpay\.com\.cn\/gapi\/handyservice\/miniprogram\/checkParam|spanner\.bestpay\.com\.cn:10081|(waphub|wappark)\.189\.cn\/(jt-sign|gateway|JinDouMall)|wx\.sx\.189\.cn\/sx_ai_benefit\/h5\/HD)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_cookie.js?v=8b521ad5") with enable=${telecom}, tag="中国电信·凭据捕获", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/189.png"
-response if ${url} ~= /^https?:\/\/(waphub|wappark)\.189\.cn\/(jt-sign|gateway)\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_cookie.js?v=8b521ad5") with enable=${telecom}, tag="中国电信·会话回填", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/189.png"
+# --- 3. 【扫描全能王】凭据捕获与就地同步 (联动 camscanner 开关) ---
+request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/get_user_attribute/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/tools/camscanner/camscanner.cookie.js?v=2d958ff7", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${camscanner}, tag="扫描全能王·凭据捕获", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/camscanner.png"
+
+# --- 4. 【中国电信】凭据捕获 (联动 telecom 开关) ---
+request if ${url} ~= /^https?:\/\/(cdn\.bestpay\.cn\/marketing\/telecom\.member\.config\.json|mapi-h5\.bestpay\.com\.cn\/gapi\/handyservice\/miniprogram\/checkParam|spanner\.bestpay\.com\.cn:10081|(waphub|wappark)\.189\.cn\/(jt-sign|gateway|JinDouMall)|wx\.sx\.189\.cn\/sx_ai_benefit\/h5\/HD)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_cookie.js?v=e5e1cb24", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${telecom}, tag="中国电信·凭据捕获", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/189.png"
+response if ${url} ~= /^https?:\/\/(waphub|wappark)\.189\.cn\/(jt-sign|gateway)\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/scripts/telecom/telecom_cookie.js?v=e5e1cb24", "daidai_url=${daidai_url}&daidai_key=${daidai_key}&daidai_secret=${daidai_secret}") with enable=${telecom}, tag="中国电信·会话回填", requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/189.png"
 
 # =================== 3. MITM 解密域名 ===================
 
 [MitM]
-hostname = weread.qq.com, i.weread.qq.com, waphub.189.cn, wappark.189.cn, wx.sx.189.cn, mapi.bestpay.com.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn, spanner.bestpay.com.cn, activity.bestpay.cn, h5.bestpay.cn, api-cs.intsig.net
+hostname = weread.qq.com, i.weread.qq.com, user-njs.yun.139.com, mrp.mcloud.139.com, waphub.189.cn, wappark.189.cn, wx.sx.189.cn, mapi.bestpay.com.cn, mapi-h5.bestpay.com.cn, cdn.bestpay.cn, spanner.bestpay.com.cn, activity.bestpay.cn, h5.bestpay.cn, api-cs.intsig.net

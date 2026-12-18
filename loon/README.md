@@ -2,9 +2,7 @@
 
 | 插件 | 功能 | 独立业务开关 |
 | :--- | :--- | :--- |
-| [**DaiDaiPanel.plugin**](./DaiDaiPanel.plugin) (v1.0.7) | **呆呆面板**：微信读书 / 扫描全能王 / 中国电信凭据捕获并自动同步 | `weread` `camscanner` `telecom` |
-| [**WeReadTasks.plugin**](./WeReadTasks.plugin) (v1.1.0) | **微信读书活动任务**：每日阅读奖励、周二翻牌、周五限免入架 | `capture` `claim` `flip` `free` |
-| [**YunDiskTasks.plugin**](./YunDiskTasks.plugin) (v1.2.0) | **移动云盘活动任务**：自动捕获凭据、签到、任务领云朵与 0/10/16 点商品抢兑（预热） | `capture` `sign` `taskCloud` `exchange` |
+| [**DaiDaiPanel.plugin**](./DaiDaiPanel.plugin) (v1.1.0) | **呆呆面板**：微信读书 / 移动云盘 / 扫描全能王 / 中国电信凭据捕获并自动同步 | `weread` `yundisk` `camscanner` `telecom` |
 | [**ChinaMobile.plugin**](./ChinaMobile.plugin) (v1.0.21) | **中国移动**：净化开屏、首页轮播、专区横幅、和包钱包营销浮层与「我的」弹窗 | HideCarousel 轮播总控及全功能细分开关 |
 | [**XianYu.plugin**](./XianYu.plugin) (v1.0.3) | **闲鱼**：清理首页频道、信息流、个人页、开屏与推荐位，保留真实交易内容 | `HideHomeTabs` `CleanHomeFeed` `CleanPersonalPage` `CleanExtraPromos` |
 | [`WeReadEnhance.plugin`](./WeReadEnhance.plugin) (v4.2.1) | 微信读书：去广告、去更新弹窗、解除试听限制 | 内置总开关 |

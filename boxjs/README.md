@@ -13,7 +13,7 @@ https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/boxjs
 | 应用 | 凭据内容 | 呆呆面板 / 青龙环境变量 | 抓取即自动同步 |
 | :--- | :--- | :--- | :---: |
 | **微信读书** | App 票据 + 翻牌 Cookie (含 prefer_coin) | `WEREAD_AUTH` | ✅ 捕获即同步 |
-| **中国移动** | 长期 app_token + 短期会话 | `CMCC_AUTH` | ✅ 捕获即同步 |
+| **移动云盘** | Authorization + 设备令牌 + UA | `YDYP_AUTH` | ✅ 捕获即同步 |
 | **扫描全能王** | token / client_id / cs_ept_d | `camscanner_data` | ✅ 捕获即同步 |
 | **中国电信 5G会员** | SessionKey + 手机号 | `dxlin` 第 4 段 / `TELECOM_DRAW_SESSION_KEY` | ✅ 智能缝合同步 |
 | **中国电信 权益** | sign / Cookie / accId | 本地留存排障 | - |

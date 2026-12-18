@@ -52,7 +52,7 @@
         }
       ],
       "descs_html": [
-        "<span><b>💡 抓取黄金顺序：</b>建议先打开微信读书 App 进入<b>「我」</b>的页面（触发捕获 App 基础票据与脱机换票 token），再去打开<b>「周二翻牌」</b>活动页（自动补齐 Web 端 wr_vid / wr_skey）。两步结合即可自动合成最完整的满血凭据！</span>",
+        "<span><b>💡 抓取顺序：</b>打开微信读书 App 进入<b>「我」</b>捕获基础票据，打开<b>「周二翻牌」</b>页补齐 Web 端 <code>wr_vid</code> / <code>wr_skey</code>；如需激活 100% 脱机自动换票，请在 App 内退出并重登一次以捕获 <code>refreshToken</code> 与 <code>deviceId</code>。</span>",
         "<span><b>📋 复制到青龙：</b>在下方<b>「当前会话」</b>数据列表点击 <code>weread_auth_v2</code> 这一行，弹出的<b>数据查看器</b>中该值右侧有<b>复制</b>按钮，即可整段复制并粘贴到青龙环境变量 <code>WEREAD_AUTH</code>。</span>",
         "<span><b>🗑️ 清空重抓：</b>如需重新抓取，点击卡片右上角 ⋮ ->「清除数据」即可（也可用数据行右侧的 ✕ 删除单项），随后重新进入 App 触发捕获。</span>"
       ]
@@ -189,10 +189,10 @@
         "camscanner_data"
       ],
       "author": "@TomCatXue",
-      "icon": "https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/camscanner.png",
+      "icon": "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/camscanner.png",
       "icons": [
-        "https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/camscanner.png",
-        "https://raw.githubusercontent.com/MaYIHEI/pin/refs/heads/main/app/camscanner.png"
+        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/camscanner.png",
+        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/camscanner.png"
       ],
       "repo": "https://github.com/TomCatXue/MyCookieCenter",
       "settings": [
@@ -212,43 +212,68 @@
       ]
     },
     {
-      "id": "mycookiecenter.cmcc",
-      "name": "中国移动 · 每日签到",
+      "id": "mycookiecenter.yundisk",
+      "name": "移动云盘 · 每日签到与抢兑",
       "keys": [
-        "cmcc_auth",
-        "cmcc_mark_cookie"
+        "ydyp_data",
+        "ydyp_device_token",
+        "ydyp_ua",
+        "ydyp_device_id",
+        "ydyp_cache"
       ],
       "author": "@TomCatXue",
-      "icon": "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png?v=20261020",
+      "icon": "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png",
       "icons": [
-        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png?v=20261020",
-        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png?v=20261020"
+        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png",
+        "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/10086.png"
       ],
       "repo": "https://github.com/TomCatXue/MyCookieCenter",
       "settings": [
         {
-          "id": "cmcc_auth",
-          "name": "📋【青龙 CMCC_AUTH】长期 app_token",
+          "id": "ydyp_data",
+          "name": "📋【青龙 YDYP_AUTH】移动云盘多账号凭据",
           "val": "",
           "type": "textarea",
           "autoGrow": true,
-          "rows": 3,
-          "desc": "JSON：app_token / phone / province_code / city_code。打开中国移动 App 自动捕获并同步至呆呆面板 CMCC_AUTH"
+          "rows": 4,
+          "desc": "JSON 数组，包含 phone、Authorization、deviceToken、ua。开启 DaiDaiPanel.plugin 后打开移动云盘 App 首页与领云朵页自动合并并同步至呆呆面板 YDYP_AUTH。"
         },
         {
-          "id": "cmcc_mark_cookie",
-          "name": "短期 QWHD_SESSION_TOKEN（30分钟）",
+          "id": "ydyp_device_token",
+          "name": "设备令牌 (deviceToken)",
           "val": "",
           "type": "textarea",
           "autoGrow": true,
           "rows": 2,
-          "desc": "仅作本地留存与排障；日常运行请用上方 cmcc_auth（长期 app_token）。"
+          "desc": "在移动云盘领云朵页点击领云朵触发 receiveV3 自动捕获，并自动回填到 ydyp_data。"
+        },
+        {
+          "id": "ydyp_ua",
+          "name": "真机 App User-Agent",
+          "val": "",
+          "type": "text",
+          "desc": "捕获到的移动云盘真机 User-Agent，降低青龙容器风控概率。"
+        },
+        {
+          "id": "ydyp_device_id",
+          "name": "全局设备 ID (本地)",
+          "val": "",
+          "type": "text",
+          "desc": "可选本地留存设备 ID。"
+        },
+        {
+          "id": "ydyp_cache",
+          "name": "账号元数据缓存",
+          "val": "",
+          "type": "textarea",
+          "autoGrow": true,
+          "rows": 3,
+          "desc": "捕获脚本自维护的账号缓存。"
         }
       ],
       "descs_html": [
-        "<span><b>💡 抓取方法：</b>打开中国移动 App 进入「我的」→「签到领流量」活动页即可，无需任何手动操作；脚本自动捕获 <code>appTokenLogin</code> 请求体中的长期 <code>app_token</code>。</span>",
-        "<span><b>📋 复制到青龙：</b>点击「当前会话」中的 <code>cmcc_auth</code> 行，在数据查看器里点该值的<b>复制</b>按钮，整段粘贴到青龙环境变量 <code>CMCC_AUTH</code>（多账号换行分隔）。</span>",
-        "<span><b>🕐 长期有效：</b>青龙 <code>cmcc_all.py</code> 会自动用服务端下发的 jwt 续期，只有同时提示「jwt 续期失败」和「登录失败」时才需要重新抓包。</span>"
+        "<span><b>💡 抓取方法：</b>启用 <code>DaiDaiPanel.plugin</code> 中的「移动云盘」开关后，打开移动云盘 App 首页捕获 <code>Authorization</code>，再进签到领云朵页领一次云朵补齐 <code>deviceToken</code> 与 <code>UA</code>，自动合成并推送到呆呆面板 <code>YDYP_AUTH</code>。</span>",
+        "<span><b>📋 复制到青龙：</b>点击「当前会话」中的 <code>ydyp_data</code> 行复制 JSON 数组，粘贴到青龙环境变量 <code>YDYP_AUTH</code> 即可（兼容 <code>手机号@Authorization@deviceToken@ua</code> 格式）。</span>"
       ]
     },
     {
@@ -260,9 +285,7 @@
         "daidai_panel_app_secret",
         "daidai_panel_group",
         "daidai_sync_enabled",
-        "daidai_sync_notify",
-        "daidai_sync_map",
-        "daidai_sync_last_result"
+        "daidai_panel_token_cache"
       ],
       "author": "@TomCatXue",
       "icon": "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/main/icons/daidai.png",
@@ -308,55 +331,29 @@
           "items": [
             {
               "key": "true",
-              "label": "开启（抓包后与每日兜底同步）"
+              "label": "开启（抓包后立即自动同步）"
             },
             {
               "key": "false",
-              "label": "关闭（保留手动运行）"
+              "label": "关闭（仅本地保存 BoxJS）"
             }
           ],
-          "desc": "开启后，App 内抓到 Cookie 时自动推送到呆呆面板，且每日 03:09 自动巡检"
+          "desc": "开启后，各应用抓到凭据或发生变化时立即推送到呆呆面板"
         },
         {
-          "id": "daidai_sync_notify",
-          "name": "同步结果通知",
-          "val": "true",
-          "type": "selects",
-          "items": [
-            {
-              "key": "true",
-              "label": "开启"
-            },
-            {
-              "key": "false",
-              "label": "关闭"
-            }
-          ],
-          "desc": "关闭后仍会写入同步结果，可在“最近一次同步结果”查看"
-        },
-        {
-          "id": "daidai_sync_map",
-          "name": "BoxJS → 面板变量映射（高级）",
+          "id": "daidai_panel_token_cache",
+          "name": "Open API Token 缓存（只读）",
           "val": "",
           "type": "textarea",
           "autoGrow": true,
-          "rows": 10,
-          "desc": "留空使用内置映射。JSON 数组字段：key=BoxJS 数据键，name=面板环境变量名，group=新建分组，enabled=是否同步。同名多条时脚本会拒绝覆盖。"
-        },
-        {
-          "id": "daidai_sync_last_result",
-          "name": "最近一次同步结果",
-          "val": "",
-          "type": "textarea",
-          "autoGrow": true,
-          "rows": 5,
-          "desc": "只读排障信息，由同步脚本自动写入；可点击数据行使用 BoxJS 原生复制按钮"
+          "rows": 3,
+          "desc": "抓包脚本自动缓存的 Bearer Token，留空或清除会在下次同步时重新换取"
         }
       ],
       "descs_html": [
-        "<span><b>💡 它做什么：</b>各应用开启抓包后，一旦捕获到最新凭据即就地<b>自动同步至呆呆面板环境变量</b>，同时支持每日 03:09 自动巡检兜底与一键手动全量同步。</span>",
-        "<span><b>⚙️ 双重配置方式：</b>可在本 BoxJS 卡片填入面板地址与密钥，亦可直接在 Loon 的 <code>DaiDaiPanel.plugin</code> 插件参数中填写，脚本运行时会自动双向识别并持久化同步，二选一即可。</span>",
-        "<span><b>🛡️ 多账号防误伤：</b>微信读书按 <code>vid</code>、中国移动按 <code>phone</code>、扫描全能王按 <code>client_id</code> 精准定位并更新对应变量；若面板存在多条同名变量且未匹配当前账号，将主动熔断拒绝覆盖，杜绝串号。</span>"
+        "<span><b>💡 它做什么：</b>各应用开启抓包后，一旦捕获到最新凭据即就地<b>自动同步至呆呆面板环境变量</b>（纯事件驱动，无定时轮询）。</span>",
+        "<span><b>⚙️ 双重配置方式：</b>可在本 BoxJS 卡片填入面板地址与密钥，亦可直接在 Loon 的 <code>DaiDaiPanel.plugin</code> 插件参数中填写，首次抓包会自动回写持久化，二选一即可。</span>",
+        "<span><b>🛡️ 多账号防误伤：</b>微信读书按 <code>vid</code>、移动云盘按 <code>phone</code>、扫描全能王按 <code>client_id</code> 精准定位并更新对应变量；中国电信 5G 会员支持按手机号缝合进 <code>dxlin</code> 第 4 段；多条同名变量未匹配当前账号时主动拒绝覆盖。</span>"
       ]
     }
   ]

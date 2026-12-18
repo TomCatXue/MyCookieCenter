@@ -6,10 +6,9 @@
 
 ## 插件：微信读书 · 防强更去广告 (`WeReadEnhance.plugin`)
 
-### ⚡ 终极单次触发模式（进软件只触发 1 次）
-- **Script 拦截端点极限收敛**：仅匹配 `/(feature|config|reconf|app\/upgrade)/`。只有在应用刚启动加载全局特性时触发 **1 次**，锁定 `upgrade_query_interval = 2147483647` 与 `VIPRightTimerSeconds = 8640000`；
-- **移出所有动态心跳**：完全剔除 `mobileSync`、`discoverfeed` 等周期性心跳与信息流，切前后台、切Tab **0 脚本执行**；
-- **静态广告秒拒**：`reader/tips` 与 `market/banner` 全由 `[URL Rewrite]` 的 `reject-dict` 秒回 `{}`，**0 脚本执行**；
+### ⚡ 触发范围与净化机制
+- **Script 拦截端点**：匹配 `/(feature|config|reconf|app\/upgrade|mobileSync|discoverfeed\/new)/`，负责锁定 `upgrade_query_interval = 2147483647` 与 `VIPRightTimerSeconds = 8640000`，同时过滤发现流「新福利场」年卡营销卡片；
+- **静态广告秒拒**：`reader/tips` 与 `market/banner` 由 `[Rewrite]` 的 `reject_dict(200)` 秒回 `{}`，**0 脚本执行**；
 - **阅读全程静默**：阅读器内翻页、看书、切章 **0 脚本执行**。
 
 ### 🎯 痛点根因与解决原理

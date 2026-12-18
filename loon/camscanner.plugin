@@ -7,7 +7,7 @@
 #!source = 16c35bd1b46cecb5f3c6efc659e62910b407372e6ddeb3494f942f5d01990df4, 659c896806c6f4f6d19f5a4dc96247f90d90619c3c433b0cc08added9e9a8627
 #!type = normal
 #!version = 1.6.1
-#!date = 2026-11-21 14:40
+#!date = 2026-12-18 16:48
 
 # =================== 独立开关 ===================
 
@@ -26,10 +26,10 @@ hostname = api-cs.intsig.net
 [Script]
 # 抓取 Cookie：打开扫描全能王 → 触发用户属性接口 → 保存并通知「Cookie 获取成功」
 # 注：DaiDaiPanel.plugin 已含同一规则；两个插件同时启用会重复通知，建议只保留其一
-request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/get_user_attribute/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/camscanner/camscanner.cookie.js?v=4b221ef6") with enable=${cookie_capture}, tag="扫描全能王 Cookie", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"
+request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/get_user_attribute/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/camscanner/camscanner.cookie.js?v=2d958ff7") with enable=${cookie_capture}, tag="扫描全能王 Cookie", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"
 
 # 捕获长效换票种子：退出登录并重新登录时，update_token_by_tokenpwd 会携带 token_pwd，仅此时出现一次
-request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/update_token_by_tokenpwd/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/camscanner/camscanner.cookie.js?v=4b221ef6") with enable=${cookie_capture}, tag="扫描全能王 换票种子", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"
+request if ${url} ~= /^https:\/\/api-cs\.intsig\.net\/user\/cs\/update_token_by_tokenpwd/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/camscanner/camscanner.cookie.js?v=2d958ff7") with enable=${cookie_capture}, tag="扫描全能王 换票种子", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"
 
 # 自动换票：每天 08:05 用已捕获的 token_pwd 换新 token（首次需先退出登录重登抓一次种子）
 cron "5 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/camscanner/camscanner.renew.js?v=bc548c8c") with enable=${auto_renew}, tag="扫描全能王换票", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/camscanner.png"

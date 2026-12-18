@@ -326,14 +326,38 @@ function bodyOf(res) {
     return String(res.body);
 }
 
+// 把底层网络错误压成可读文本。注意 Node 20+ 的 happy-eyeballs 失败抛的是 AggregateError，
+// 它的 message 是空串，真实原因（ECONNRESET / ENOTFOUND / ETIMEDOUT…）全在 errors[] 里，
+// 只读 e.message 会退化成 "unknown"，排查时等于没有任何信息。
+function describeNetError(e) {
+    if (!e) return '无错误对象';
+    if (typeof e === 'string') return e;
+    const parts = [];
+    if (e.message) parts.push(e.message);
+    if (e.code) parts.push('code=' + e.code);
+    if (e.syscall) parts.push('syscall=' + e.syscall);
+    if (Array.isArray(e.errors) && e.errors.length) {
+        const inner = [];
+        e.errors.forEach(function (x) {
+            if (!x) return;
+            const one = [x.code, x.syscall, x.message].filter(Boolean).join(' ');
+            if (one && inner.indexOf(one) < 0) inner.push(one);
+        });
+        if (inner.length) parts.push('aggregate=[' + inner.join(' | ') + ']');
+    }
+    if (!parts.length) {
+        try { parts.push(JSON.stringify(e).slice(0, 200)); } catch (x) { parts.push(String(e)); }
+    }
+    return parts.join(' ');
+}
+
 function httpCall(method, url, headers, body, timeout) {
     return new Promise(function (resolve, reject) {
         const opt = { url: url, headers: Object.assign({}, headers || {}), timeout: timeout || 30000, followRedirect: false };
         if (method === 'POST') opt.body = body === undefined ? '' : body;
         const fn = method === 'POST' ? $.http.post.bind($.http) : $.http.get.bind($.http);
         fn(opt).then(resolve).catch(function (e) {
-            const msg = e && e.message ? e.message : (typeof e === 'string' ? e : 'unknown');
-            reject(new MiguError('网络请求失败：' + msg));
+            reject(new MiguError('网络请求失败：' + describeNetError(e)));
         });
     });
 }

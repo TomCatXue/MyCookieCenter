@@ -61,5 +61,13 @@ jobs:
       # ------------------------------------------------------------------
       # 最终校验阶段：机械问题已修，这里失败的都是真问题，必须人看。
       # ------------------------------------------------------------------
+      - name: Verify rule fixtures
+        run: npm run test:verify-rules
+
       - name: Verify
         run: node tools/verify.mjs
+
+      - name: Qinglong 规范报告（信息性）
+        if: always()
+        continue-on-error: true
+        run: npm run verify:qinglong

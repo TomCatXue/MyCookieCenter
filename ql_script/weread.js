@@ -12,8 +12,8 @@
 ================================================================================
 @Name: 微信读书（青龙面板专版）
 @Author: TomCatXue
-@Version: 1.4.6
-@Updated: 2026-10-23
+@Version: 1.4.7
+@Updated: 2026-12-18
 ================================================================================
 使用说明：
 - 核心环境变量：
@@ -43,10 +43,10 @@ const CONFIG = {
     // 1. 【阅读时长领卡】：自动检查并兑换本周达标阅读时长与连续阅读天数奖励
     ENABLE_CLAIM: true,
 
-    // 2. 【翻牌游戏抽奖】：自动执行本周翻牌抽奖（已解除星期限制，周日集中领取）
+    // 2. 【翻牌游戏抽奖】：每周二自动执行翻牌抽奖（非周二自动跳过，设 FORCE_RUN=true 可强制执行）
     ENABLE_FLIP: true,
 
-    // 3. 【限免图书入架】：自动拉取本期限免好书入架或助力兑换（已解除星期限制）
+    // 3. 【周五限免图书入架】：每周五自动拉取本期限免好书入架或助力兑换（非周五自动跳过，设 FORCE_RUN=true 可强制执行）
     ENABLE_FREE: true,
 
     // 4. 【奖励偏好设置】：true = 优先书币（推荐）；false = 优先体验卡
@@ -100,7 +100,7 @@ const CONFIG = {
 // 常量与系统配置
 // ================================================================================
 const SCRIPT_NAME = "微信读书";
-const SCRIPT_VERSION = "1.4.6";
+const SCRIPT_VERSION = "1.4.7";
 const AUTH_KEY = "weread_auth_v2";
 const CACHE_FILE = "./weread_session.json";
 const API = "https://i.weread.qq.com";
@@ -494,9 +494,19 @@ async function tryRefreshLogin(auth, storageKey = AUTH_KEY) {
             flipTime: Date.now()
         });
 
-        // 自动回写存储 (仅当指定 storageKey 时回写，防止辅助小号覆盖主号配置)
+        // 自动回写存储 (Node 下按 vid 独立落盘，避免多账号互相覆盖且不丢 env 变更感知)
         if (storageKey) {
-            $.setdata(JSON.stringify(newAuth), storageKey);
+            if ($.isNode) {
+                const persisted = Object.assign({}, newAuth, {
+                    sourceSkey: auth._sourceSkey || "",
+                    sourceRefreshToken: auth._sourceRefreshToken || ""
+                });
+                delete persisted._sourceSkey;
+                delete persisted._sourceRefreshToken;
+                $.setdata(JSON.stringify(persisted), `weread_session_${newAuth.vid}`);
+            } else {
+                $.setdata(JSON.stringify(newAuth), storageKey);
+            }
         }
         $.log(`[WeRead] 🎉 成功实现脱机换票！新 skey=${newAuth.skey.slice(0, 8)}..., wrSkey 已同步`);
         return newAuth;
@@ -560,7 +570,7 @@ async function runClaimTask(auth) {
 
     let preferCoin = (typeof process !== "undefined" && process.env.WEREAD_PREFER_COIN !== undefined)
         ? process.env.WEREAD_PREFER_COIN === "2"
-        : CONFIG.PREFER_COIN;
+        : (auth.prefer_coin !== undefined ? String(auth.prefer_coin) === "2" : CONFIG.PREFER_COIN);
     let choiceType = preferCoin ? 2 : 1; // 2=书币, 1=体验卡
 
     let allAwards = [
@@ -2004,6 +2014,37 @@ async function main() {
         return;
     }
 
+    // 合并本地脱机换票缓存（按 vid 隔离；若外部环境变量已被更新则自动废弃旧缓存）
+    if ($.isNode) {
+        accounts = accounts.map(acc => {
+            if (!acc || typeof acc !== "object") return acc;
+            const srcSkey = acc.skey || "";
+            const srcRt = acc.refreshToken || "";
+            acc._sourceSkey = srcSkey;
+            acc._sourceRefreshToken = srcRt;
+            if (!acc.vid) return acc;
+            try {
+                const rawCached = $.getdata(`weread_session_${acc.vid}`);
+                if (!rawCached) return acc;
+                const cached = typeof rawCached === "string" ? JSON.parse(rawCached) : rawCached;
+                const sameEnv = (!cached.sourceSkey || cached.sourceSkey === srcSkey)
+                    && (!cached.sourceRefreshToken || !srcRt || cached.sourceRefreshToken === srcRt);
+                if (cached && cached.skey && sameEnv) {
+                    const merged = Object.assign({}, acc, cached, {
+                        prefer_coin: acc.prefer_coin !== undefined ? acc.prefer_coin : cached.prefer_coin,
+                        _sourceSkey: srcSkey,
+                        _sourceRefreshToken: srcRt
+                    });
+                    delete merged.sourceSkey;
+                    delete merged.sourceRefreshToken;
+                    $.log(`[WeRead] ♻️ 账号 [${String(acc.vid).slice(0, 4)}****] 已加载本地最新换票会话`);
+                    return merged;
+                }
+            } catch (e) { }
+            return acc;
+        });
+    }
+
     // 2. 检查子任务开关与星期几智能调度
     const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
     const dayOfWeek = bjNow.getUTCDay(); // 0=周日, 2=周二, 5=周五
@@ -2011,17 +2052,17 @@ async function main() {
     const isFriday = dayOfWeek === 5;
     const forceRun = (typeof process !== "undefined" && process.env.FORCE_RUN !== undefined)
         ? String(process.env.FORCE_RUN).toLowerCase() === "true"
-        : (CONFIG.FORCE_RUN || process?.argv?.includes("--force"));
+        : (CONFIG.FORCE_RUN || (typeof process !== "undefined" && process.argv && process.argv.includes("--force")));
 
-    // 开关由顶部 CONFIG 直接控制，兼顾环境变量覆盖
+    // 开关由顶部 CONFIG 直接控制，兼顾环境变量覆盖；翻牌仅周二、限免仅周五，FORCE_RUN 可强制全跑
     let envTasks = typeof process !== "undefined" ? process.env.WEREAD_TASKS : null;
     const canClaim = envTasks ? envTasks.includes("claim") : CONFIG.ENABLE_CLAIM;
-    const canFlip = envTasks ? envTasks.includes("flip") : CONFIG.ENABLE_FLIP;
-    const canFree = envTasks ? envTasks.includes("free") : CONFIG.ENABLE_FREE;
+    const canFlip = (envTasks ? envTasks.includes("flip") : CONFIG.ENABLE_FLIP) && (isTuesday || forceRun);
+    const canFree = (envTasks ? envTasks.includes("free") : CONFIG.ENABLE_FREE) && (isFriday || forceRun);
 
     const bjTimeStr = bjNow.toISOString().replace("T", " ").slice(0, 19);
     $.log(`📅 当前时间: ${bjTimeStr} (北京时间·星期${["日", "一", "二", "三", "四", "五", "六"][dayOfWeek]})`);
-    $.log(`⚙️ 任务队列: [阅读领卡: ${canClaim ? '执行' : '跳过'}] [翻牌抽奖: ${canFlip ? '执行' : '跳过'}] [限免入架: ${canFree ? '执行' : '跳过'}]`);
+    $.log(`⚙️ 任务队列: [阅读领卡: ${canClaim ? '执行' : '跳过'}] [周二翻牌: ${canFlip ? '执行' : (isTuesday ? '已禁用' : '非周二跳过')}] [周五限免: ${canFree ? '执行' : (isFriday ? '已禁用' : '非周五跳过')}]`);
 
     // 3. 助力小号每日主动心跳保活与自动换票 (对齐 findmover/wxread 每日活跃机制，消除7天休眠超时)
     let configuredHelpers = getHelperAuthList();

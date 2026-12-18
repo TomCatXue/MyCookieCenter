@@ -1,29 +1,26 @@
 # 微信读书
 
-微信读书全功能任务：阅读领卡 + 周二翻牌 + 周五限免，内置脱机换票。
+Loon 负责凭据捕获与去广告，每日领卡、周二翻牌与周五限免任务统一由青龙脚本 [`ql_script/weread.js`](../../ql_script/weread.js) 执行。
 
-| 文件 | 用途 |
-| :--- | :--- |
-| [`weread.js`](./weread.js) | 青龙主任务（聚合三合一） |
-| [`weread_cookie.js`](./weread_cookie.js) | Loon 凭据捕获 |
-| [`weread_claim.js`](./weread_claim.js) | 独立：阅读领卡 |
-| [`weread_flip.js`](./weread_flip.js) | 独立：周二翻牌 |
-| [`weread_free.js`](./weread_free.js) | 独立：周五限免 |
+| 文件 | 用途 | 配套配置 |
+| :--- | :--- | :--- |
+| [`weread_cookie.js`](./weread_cookie.js) | Loon 凭据捕获（写入 `weread_auth_v2` 并同步呆呆面板 `WEREAD_AUTH`） | [`DaiDaiPanel.plugin`](../../loon/DaiDaiPanel.plugin) |
+| [`ql_script/weread.js`](../../ql_script/weread.js) | 青龙主任务（领卡 + 周二翻牌 + 周五限免） | 环境变量 `WEREAD_AUTH` |
 
 ## 青龙配置
 
 | 项 | 值 |
 | :--- | :--- |
 | 环境变量 | `WEREAD_AUTH` |
-| 定时 | `0 23 * * 0` |
-| 值格式 | `{"vid":"...","skey":"...","refreshToken":"...","deviceId":"..."}` |
-
-子任务开关在脚本顶部 `CONFIG` 中修改，无需额外环境变量。
+| 定时 | `0 23 * * *` |
+| 值格式 | `{"vid":"...","skey":"...","refreshToken":"...","deviceId":"...","wrVid":"...","wrSkey":"..."}` |
 
 ## 脱机换票
 
-只要凭据包含 `refreshToken` 与 `deviceId`，skey 过期时脚本会自动调用 `/login` 换票并回写 `weread_session.json`，之后无需再碰手机。
+只要凭据包含 `refreshToken` 与 `deviceId`，`skey` 过期时 `ql_script/weread.js` 会自动调用 `/login` 换票并按 `vid` 回写 `weread_session.json`，后续运行自动加载最新会话，无需反复抓包。
 
 ## 抓取顺序
 
-先进「我」的页面拿 App 票据，再去「周二翻牌」页补齐 Web 票据，两步才完整。
+1. 启用 [`DaiDaiPanel.plugin`](../../loon/DaiDaiPanel.plugin) 的「微信读书」开关并信任 MITM 证书。
+2. 打开微信读书 App 进入「我」捕获基础凭据，再打开「周二翻牌」页补齐 Web 票据（`wr_vid`/`wr_skey`）。
+3. 如需激活 100% 脱机自动换票，在 App 内退出并重新登录一次以捕获 `/login` 的 `refreshToken` 与 `deviceId`。

@@ -2,6 +2,10 @@
 /**
  * 移动云盘签到 / 商品抢兑（合并版）
  *
+ * @cron 0 8 * * *
+ * @tag 中国移动
+ * new Env('移动云盘')
+ *
  * 模式路由（YDYP_MODE）：
  *   sign     每日签到 + 云朵领取 + Token 自愈（默认）cron: 0 8 * * *
  *   exchange 商品抢兑 cron: 59 9,15,23 * * *（提前1分钟触发，脚本自动预热到整点首发）
@@ -32,7 +36,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-const SCRIPT_VERSION = '1.0.0';
+const SCRIPT_VERSION = '1.0.1';
 const CACHE_FILE = path.join(process.cwd(), 'ydyp_cache.json');
 // 接口 expireTime 实测返回 2592000 秒（30 天）；此处为解析失败时的兜底值
 const TOKEN_VALID_TIME = 30 * 24 * 3600 * 1000;
@@ -48,6 +52,7 @@ const TOKENPK_SOURCE_ID = '1102';
 const TOKENPK_PRIZE_PAGE_URL = 'https://m.mcloud.139.com/portal/cloudItem/index.html?path=getPrize&sourceid=1102';
 
 const isDebug = /^(true|1|yes|on)$/i.test(process.env.YDYP_DEBUG || process.env.ydyp_debug || '');
+const FORCE_RUN = /^(true|1|yes|on)$/i.test(process.env.FORCE_RUN || '');
 const cache = loadStorage();
 const messages = [];
 const taskLogs = [];
@@ -1187,8 +1192,8 @@ async function main() {
     const ids = exchangePrizeIds();
     log(`商品ID: ${ids.join(',') || '(仅查询)'}`);
 
-    // 预热窗口：如果距离整点 ≤ 3 分钟，先做预热（登录+查库存+预取滑块）
-    const delay = delayUntilExchangeSlot();
+    // 预热窗口：如果距离整点 ≤ 3 分钟且未开启 FORCE_RUN，先做预热（登录+查库存+预取滑块）
+    const delay = FORCE_RUN ? -1 : delayUntilExchangeSlot();
     if (delay >= 0) {
       log(`🔥 预热模式：距整点 ${Math.round(delay / 1000)} 秒`);
       const prepared = [];

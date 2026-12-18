@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "verify": "node tools/verify.mjs",
+    "test:verify-rules": "node tools/verify-plugin-rules.test.mjs",
+    "verify:qinglong": "node tools/verify-qinglong.mjs",
     "sync-docs": "node tools/sync-doc-versions.mjs",
     "sync-docs:write": "node tools/sync-doc-versions.mjs --write",
     "sync-cache-bust": "node tools/sync-cache-bust.mjs",

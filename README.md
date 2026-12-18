@@ -19,7 +19,7 @@ Loon 负责无感捕获与即时同步，呆呆面板 / 青龙面板负责脱机
 
 | 图标 | 名称 | 功能 | <nobr>安装&nbsp;/&nbsp;说明</nobr> |
 | :-: | :--- | :--- | :---: |
-| <img src="icons/daidai.png" height="16" /> | **呆呆面板** | 微信读书 / 电信 / 全能王 凭据捕获同步 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DaiDaiPanel.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
+| <img src="icons/daidai.png" height="16" /> | **呆呆面板** | 微信读书 / 云盘 / 电信 / 全能王 凭据捕获同步 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DaiDaiPanel.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 | <img src="icons/10086.png" height="16" /> | **中国移动** | 净化开屏、轮播、横幅与「我的」弹窗 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/ChinaMobile.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 | <img src="https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/xianyu.png" height="16" /> | **闲鱼** | 首页频道/信息流/个人页/开屏净化 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/XianYu.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/xianyu/"><strong>说明</strong></a></nobr> |
 | <img src="icons/weread.png" height="16" /> | **微信读书** | 去广告、去更新弹窗、解除试听限制 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/WeReadEnhance.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/wxread_enhance/"><strong>说明</strong></a></nobr> |
@@ -38,12 +38,12 @@ Loon 负责无感捕获与即时同步，呆呆面板 / 青龙面板负责脱机
 | <img src="icons/testflight.png" height="16" /> | **TestFlight 中转** | 跟随上游 · 多账号索引 · 详情缓存 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/TestFlightRelay.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/testflight-relay/"><strong>说明</strong></a></nobr> |
 | <img src="https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/df/0c/5f/df0c5f65-4c7c-8680-79f3-510ba742364a/AppIcon-0-0-1x_U007epad-0-1-85-220.png/64x64bb.webp" height="16" /> | **多邻国 𝕏** | Gold 家庭订阅 · 免广告 · 无限心 · AI 功能 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/Duolingo.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/duolingo/"><strong>说明</strong></a></nobr> |
 | <img src="icons/migu.png" height="16" /> | **咪咕音乐** | 去开屏广告 · no_ads 权益 · 拦推广 SDK | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/MiguMusic.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
-| <img src="icons/weread.png" height="16" /> | **微信读书活动任务** | 每日阅读、周二翻牌、周五限免 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/WeReadTasks.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/weread/"><strong>说明</strong></a></nobr> |
 | <img src="icons/xcz.png" height="16" /> | **西窗烛** | 会员标记注入解锁本地分支 (ddgksf2013 原作) | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/XczCandle.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/xcz/"><strong>说明</strong></a></nobr> |
-| <img src="icons/10086.png" height="16" /> | **移动云盘活动任务** | 每日签到 · 云朵 · 商品抢兑（预热） | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/YunDiskTasks.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/yundisk/"><strong>说明</strong></a></nobr> |
 | <img src="icons/dev_loopback.png" height="16" /> | **本机开发服务回环** | 让 `10.7.0.1/32` 进入 TUN 并 reflect 回环 (bb 原作) | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DevLoopback.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 
-> `DaiDaiPanel.plugin` 的开关默认开启，可单独关闭不需要的业务；微信读书要先打开「我」的页面，再打开「周二翻牌」页面才能捕获完整凭据。
+> `DaiDaiPanel.plugin` 统一负责微信读书、移动云盘、扫描全能王、中国电信凭据捕获并同步呆呆面板（开关默认开启，按需关闭不需要的业务）；微信读书日常打开「我」和「翻牌」即可抓取，如需激活永久脱机换票需退登重登抓一次 `/login`。
+
+> **移动云盘抓包**：通过 `DaiDaiPanel.plugin` 打开移动云盘 App 首页并进入「签到领云朵」页，即可补全 `Authorization` + `deviceToken` + `UA` 并同步至 `YDYP_AUTH`，详见 [`scripts/tools/yundisk/`](./scripts/tools/yundisk/)。
 
 > **本机开发服务回环**：bb 原作，上游 `ios151/Rewrite` 已下架；当前留存版经 Wayback 快照与公开镜像交叉核对，要求 Loon `>= 3.5.3 (1007)`。
 
@@ -84,7 +84,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 
 > **验证状态：** 小程序脚本已通过本地契约与 HTTP mock；真实平台仍需账号实测。
 >
-> **已归档：** 惠省、海底捞、移动爱家去广告插件，以及中国移动每日任务与移动秒杀青龙脚本已暂停维护并移出公开仓库，源码、图标与逆向证据仅保存在本地 `archive/`（该目录已加入 `.gitignore`，不进公开仓库）。
+> **已归档：** 惠省、海底捞、移动爱家去广告插件、中国移动每日任务与移动秒杀青龙脚本、微信读书/移动云盘 Loon 任务分叉及孤儿同步脚本已暂停维护并移出公开仓库，源码与归档说明保存在本地 `archive/`（该目录已加入 `.gitignore`，不进公开仓库）。
 
 ## 第三方依赖
 

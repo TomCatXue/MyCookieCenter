@@ -16,7 +16,7 @@
 const $ = new Env("扫描全能王 [Cookie]");
 
 const CK_KEY = 'camscanner_data';
-const SCRIPT_VERSION = '2026-10-22-tokenpwd';
+const SCRIPT_VERSION = '2026-12-18.r1';
 const NOTIFY_TIME_KEY = 'camscanner_notify_time';
 const NOTIFY_GAP_MS = 10 * 1000;
 const RENEW_HINT_KEY = 'camscanner_renew_hint_time';
@@ -24,12 +24,20 @@ const RENEW_HINT_KEY = 'camscanner_renew_hint_time';
 const TOKEN_PWD_HINT_GAP_MS = 24 * 3600 * 1000;
 
 (function main() {
+    $.log(`[CamScanner] 脚本版本 ${SCRIPT_VERSION}`);
     if (typeof $request === "undefined") {
         $.log('[ERROR] 该脚本仅作为 http-request 重写脚本运行');
         $.done();
         return;
     }
     if ($request.method === 'OPTIONS') { $.done(); return; }
+
+    let finished = false;
+    const finish = () => {
+        if (finished) return;
+        finished = true;
+        $.done();
+    };
 
     try {
         const url = $request.url;
@@ -82,13 +90,12 @@ const TOKEN_PWD_HINT_GAP_MS = 24 * 3600 * 1000;
 
         if (!unchanged) {
             $.setdata(JSON.stringify(data), CK_KEY);
-            $.done();
 
-            const clientId = data.client_id || (data.token ? data.token.slice(0, 12) : "");
+            const identVal = data.client_id || (data.token ? data.token.slice(0, 12) : "");
             syncToDaidai({
                 name: "camscanner_data",
                 value: data,
-                ident: { type: "client_id", val: clientId },
+                ident: { type: "client_id", val: identVal },
                 group: "扫描全能王"
             }, (res) => {
                 let sub = res.ok
@@ -109,6 +116,7 @@ const TOKEN_PWD_HINT_GAP_MS = 24 * 3600 * 1000;
                 $.setdata(String(Date.now()), NOTIFY_TIME_KEY);
                 $.msg("扫描全能王", sub, lines.join("\n"));
                 $.log(`[CamScanner] ${sub}`);
+                finish();
             });
             return;
         } else {
@@ -124,7 +132,7 @@ const TOKEN_PWD_HINT_GAP_MS = 24 * 3600 * 1000;
         $.log('[ERROR] cookie 抓取失败: ' + e);
     }
 
-    $.done();
+    finish();
 })();
 
 /**
@@ -189,6 +197,10 @@ function Env(s) {
     this.done = (v = {}) => { if (typeof $done !== 'undefined') $done(v); };
 }
 
+function safeDecode(str) {
+    try { return decodeURIComponent(str); } catch (e) { return str; }
+}
+
 function getDaidaiConfig() {
     let hostRaw = $.getdata("daidai_panel_host");
     let appKey = String($.getdata("daidai_panel_app_key") || "").trim();
@@ -199,16 +211,16 @@ function getDaidaiConfig() {
         const mHost = argStr.match(/(?:^|[&?])(?:host|daidai_url)=([^&]+)/i);
         const mKey = argStr.match(/(?:^|[&?])(?:key|daidai_key)=([^&]+)/i);
         const mSec = argStr.match(/(?:^|[&?])(?:secret|daidai_secret)=([^&]+)/i);
-        if (mHost && decodeURIComponent(mHost[1]).trim()) {
-            hostRaw = decodeURIComponent(mHost[1]).trim();
+        if (mHost && safeDecode(mHost[1]).trim()) {
+            hostRaw = safeDecode(mHost[1]).trim();
             $.setdata(hostRaw, "daidai_panel_host");
         }
-        if (mKey && decodeURIComponent(mKey[1]).trim()) {
-            appKey = decodeURIComponent(mKey[1]).trim();
+        if (mKey && safeDecode(mKey[1]).trim()) {
+            appKey = safeDecode(mKey[1]).trim();
             $.setdata(appKey, "daidai_panel_app_key");
         }
-        if (mSec && decodeURIComponent(mSec[1]).trim()) {
-            appSecret = decodeURIComponent(mSec[1]).trim();
+        if (mSec && safeDecode(mSec[1]).trim()) {
+            appSecret = safeDecode(mSec[1]).trim();
             $.setdata(appSecret, "daidai_panel_app_secret");
         }
     }
@@ -238,13 +250,15 @@ function syncToDaidai({ name, value, ident, group }, cb) {
     const valStr = typeof value === "string" ? value : JSON.stringify(value);
 
     let called = false;
+    let timer = null;
     const safeCb = (res) => {
         if (called) return;
         called = true;
+        if (timer) clearTimeout(timer);
         if (cb) cb(res);
     };
 
-    setTimeout(() => {
+    timer = setTimeout(() => {
         safeCb({ ok: false, reason: "同步请求超时(3.5s)" });
     }, 3500);
 
