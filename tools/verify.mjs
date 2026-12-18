@@ -744,10 +744,19 @@ function checkArgumentSwitches(plugins) {
  * 取某个仓库相对路径的最后一次提交时间（作者日期，保留提交时区）。
  * 返回 { time }；文件尚无提交时 time 为 null；git 不可用时返回 { error }。
  */
+const BJT_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** 把 UTC 毫秒数格式化为北京时间（UTC+8）的 `YYYY-MM-DD HH:mm` */
+function formatBjtMinuteStamp(ms) {
+  const bjt = new Date(ms + BJT_OFFSET_MS);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${bjt.getUTCFullYear()}-${pad(bjt.getUTCMonth() + 1)}-${pad(bjt.getUTCDate())} ${pad(bjt.getUTCHours())}:${pad(bjt.getUTCMinutes())}`;
+}
+
 function gitLastCommitTime(relativePath) {
   const result = spawnSync(
     'git',
-    ['log', '-1', '--format=%ad', '--date=format:%Y-%m-%d %H:%M', '--', relativePath],
+    ['log', '-1', '--format=%at', '--', relativePath],
     { cwd: ROOT, encoding: 'utf8' },
   );
 
@@ -757,8 +766,9 @@ function gitLastCommitTime(relativePath) {
     return { error: message || `git log 退出码 ${result.status}` };
   }
 
-  const time = (result.stdout || '').trim();
-  return { time: time || null };
+  const seconds = Number((result.stdout || '').trim());
+  if (!Number.isFinite(seconds) || seconds <= 0) return { time: null };
+  return { time: formatBjtMinuteStamp(seconds * 1000) };
 }
 
 /** 该路径是否有未提交改动（含暂存与未暂存） */
@@ -771,27 +781,25 @@ function hasUncommittedChanges(relativePath) {
   return Boolean((result.stdout || '').trim());
 }
 
-/** 当前本地时间，与 git 的 %Y-%m-%d %H:%M 同格式，便于字符串比较 */
+/** 当前北京时间（UTC+8），与 git 的 %at 转 BJT 同格式，便于字符串比较 */
 function formatLocalNow() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return formatBjtMinuteStamp(Date.now());
 }
 
-/** 把 `YYYY-MM-DD HH:mm` 解析成本地时间毫秒数，格式非法返回 null */
+/** 把北京时间的 `YYYY-MM-DD HH:mm` 解析成 UTC 毫秒数，格式非法返回 null */
 function parseMinuteStamp(value) {
   const match = /^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
   if (!match) return null;
   const [, year, month, day, hour, minute] = match;
-  const time = new Date(
+  const time = Date.UTC(
     Number(year),
     Number(month) - 1,
     Number(day),
-    Number(hour),
+    Number(hour) - 8,
     Number(minute),
     0,
     0,
-  ).getTime();
+  );
   return Number.isFinite(time) ? time : null;
 }
 

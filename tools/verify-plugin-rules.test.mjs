@@ -48,6 +48,18 @@ const cases = [
   ],
   ['loon script rejects top-level export', loonCompat('export { foo };\n'), 'fail'],
   ['loon script allows CJS conditional export', loonCompat('if (typeof module !== "undefined") module.exports = {};\n'), 'pass'],
+  ...(() => {
+    const fmt = (ms) => {
+      const d = new Date(ms + 8 * 60 * 60 * 1000);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+    };
+    const now = Date.now();
+    return [
+      ['plugin date uses BJT (UTC+8) even under TZ=UTC (now passes)', freshness(fmt(now)), 'pass'],
+      ['plugin date >5min ahead of BJT fails under any TZ', freshness(fmt(now + 10 * 60 * 1000)), 'fail'],
+    ];
+  })(),
 ];
 
 let failed = 0;

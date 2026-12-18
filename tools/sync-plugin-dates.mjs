@@ -91,15 +91,24 @@ function extractScriptUrls(content) {
  * 取某个仓库相对路径的最后一次提交时间（作者日期，保留提交时区）。
  * 返回 "YYYY-MM-DD HH:mm" 字符串；文件尚无提交时返回 null。
  */
+const BJT_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** 把 UTC 毫秒数格式化为北京时间（UTC+8）的 `YYYY-MM-DD HH:mm` */
+function formatBjtMinuteStamp(ms) {
+  const bjt = new Date(ms + BJT_OFFSET_MS);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${bjt.getUTCFullYear()}-${pad(bjt.getUTCMonth() + 1)}-${pad(bjt.getUTCDate())} ${pad(bjt.getUTCHours())}:${pad(bjt.getUTCMinutes())}`;
+}
+
 function gitLastCommitTime(relativePath) {
   try {
     const out = execFileSync(
       'git',
-      ['log', '-1', '--format=%ad', '--date=format:%Y-%m-%d %H:%M', '--', relativePath],
+      ['log', '-1', '--format=%at', '--', relativePath],
       { cwd: ROOT, encoding: 'utf8' },
     );
-    const time = out.trim();
-    return time || null;
+    const seconds = Number(out.trim());
+    return Number.isFinite(seconds) && seconds > 0 ? formatBjtMinuteStamp(seconds * 1000) : null;
   } catch {
     return null;
   }
@@ -118,11 +127,9 @@ function hasUncommittedChanges(relativePath) {
   }
 }
 
-/** 当前机器本地时间，与 verify.mjs 的 formatLocalNow 同格式 */
+/** 当前北京时间（UTC+8），与 verify.mjs 的 formatLocalNow 同格式 */
 function formatLocalNow() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return formatBjtMinuteStamp(Date.now());
 }
 
 // ---------------------------------------------------------------------------
