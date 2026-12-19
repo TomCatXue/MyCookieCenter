@@ -1,0 +1,24 @@
+#!name = 拼多多打卡
+#!desc = 进入百亿补贴会员页自动捕获 CK，每日 08:18 自动打卡领积分。
+#!author = TG@ZenMoFiShi
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/pdd.jpg
+#!tag = 拼多多,打卡,积分,Cookie
+#!source = 35625c979c4221672b6065a0db5b0095001aee88f13eeaedf9f41f3a8523b7eb, 2c6c76344dec1cdf5af9e768c7bb7f71476a6f5dca3c81520f68bd8ff8f50abb
+#!type = normal
+#!version = 1.0.0
+#!date = 2026-12-19 17:37
+
+[MitM]
+hostname = m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
+
+[Script]
+# 捕获或刷新 CK：打开拼多多，进入百亿补贴会员页（打卡页）触发请求后自动保存登录凭证
+request if ${url} ~= /^https:\/\/m\.pinduoduo\.net\// then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/pdd/pdddk.js?v=ca683d89") with tag="拼多多 CK 捕获", timeout=10, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/pdd.jpg"
+
+request if ${url} ~= /^https:\/\/api\.pinduoduo\.com\/api\// then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/pdd/pdddk.js?v=ca683d89") with tag="拼多多 CK 捕获", timeout=10, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/pdd.jpg"
+
+request if ${url} ~= /^https:\/\/mobile\.yangkeduo\.com\// then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/pdd/pdddk.js?v=ca683d89") with tag="拼多多 CK 捕获", timeout=10, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/pdd.jpg"
+
+# 每日打卡：每天 08:18 自动查询并打卡，成功后复查积分与连续打卡天数
+cron "18 8 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/pdd/pdddk.js?v=ca683d89") with tag="拼多多打卡", timeout=90, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/pdd.jpg"
