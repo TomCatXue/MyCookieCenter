@@ -2,19 +2,22 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-10.r2
- * @Updated: 2026-12-10 13:31
+ * @Version: 2026-12-19.r1
+ * @Updated: 2026-12-19 14:35
  *
- * 适配版本：闲鱼 7.29.50 (60796085)
- * 证据来源：闲鱼 7.29.50 IPA、145/146 两份 HAR、当前上游 XianYu.lpx / goofish.js
+ * 适配版本：闲鱼 7.26.10 (54575404) / 7.29.50 (60796085)
+ * 说明：
+ *   - 明确硬广（idle_ad_*、isAliMaMaAD、广告卡片模板）常驻过滤，不依赖开关；
+ *   - 开屏、三方广告 SDK（BeiZi / OneDJX 短剧 / Tanx / 字节监控）及激励短剧接口由插件直拒；
+ *   - 5 个精简开关控制页面/功能精简：HideHomeTabs / CleanHomeFeed / CleanPersonalPage / CleanSearchPromos / CleanExtraPromos。
  *
  * Loon:
  * [Script]
- * response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\//i then script("xianyu.js", {${HideHomeTabs}, ${CleanHomeFeed}, ${CleanPersonalPage}, ${CleanExtraPromos}}) with requires_body=true
+ * response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\//i then script("xianyu.js", {${HideHomeTabs}, ${CleanHomeFeed}}) with requires_body=true
  *
  * Surge:
  * [Script]
- * xianyu = type=http-response,pattern=^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\/, requires-body=1, max-size=0, script-path=xianyu.js, argument=[{HideHomeTabs},{CleanHomeFeed},{CleanPersonalPage},{CleanExtraPromos}]
+ * xianyu = type=http-response,pattern=^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.(?:nextfresh|circle\.list|tabentry), requires-body=1, max-size=0, script-path=xianyu.js, argument=[{HideHomeTabs},{CleanHomeFeed},{CleanPersonalPage},{CleanSearchPromos},{CleanExtraPromos}]
  *
  * Quantumult X:
  * [rewrite_local]
@@ -24,16 +27,17 @@
  *
  * Stash:
  * [Script]
- * xianyu = type=http-response,pattern=^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\/, requires-body=true, max-size=0, script-path=xianyu.js, argument=[{HideHomeTabs},{CleanHomeFeed},{CleanPersonalPage},{CleanExtraPromos}]
+ * xianyu = type=http-response,pattern=^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\/, requires-body=true, max-size=0, script-path=xianyu.js, argument=[{HideHomeTabs},{CleanHomeFeed},{CleanPersonalPage},{CleanSearchPromos},{CleanExtraPromos}]
  */
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-10.r2";
+  const SCRIPT_VERSION = "2026-12-19.r1";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
     CleanPersonalPage: true,
+    CleanSearchPromos: true,
     CleanExtraPromos: true
   };
 
@@ -73,6 +77,7 @@
   const hideHomeTabs = on("HideHomeTabs");
   const cleanHomeFeed = on("CleanHomeFeed");
   const cleanPersonalPage = on("CleanPersonalPage");
+  const cleanSearchPromos = on("CleanSearchPromos");
   const cleanExtraPromos = on("CleanExtraPromos");
 
   let root;
@@ -96,12 +101,16 @@
     changed = cleanHomeFeedResponse(root, hideHomeTabs, cleanHomeFeed) || changed;
   } else if (isHomeTabList(url)) {
     changed = cleanHomeTabResponse(root, hideHomeTabs) || changed;
+  } else if (isHomeUpperOrStrategy(url)) {
+    changed = cleanHomeUpperOrStrategyResponse(root, url, cleanHomeFeed) || changed;
   } else if (isPersonalPage(url)) {
-    changed = cleanPersonalResponse(root, cleanPersonalPage, cleanExtraPromos) || changed;
+    changed = cleanPersonalResponse(root, cleanPersonalPage) || changed;
+  } else if (isSearchShade(url)) {
+    changed = cleanSearchShadeResponse(root, cleanSearchPromos) || changed;
   } else if (isSearchResponse(url)) {
-    changed = cleanSearchResponse(root, cleanExtraPromos) || changed;
-  } else if (cleanExtraPromos) {
-    changed = cleanExtraResponse(root, url) || changed;
+    changed = cleanSearchResponse(root, cleanSearchPromos) || changed;
+  } else {
+    changed = cleanExtraResponse(root, url, cleanExtraPromos) || changed;
   }
 
   if (!changed) {
@@ -112,7 +121,7 @@
   const headers = stripEncodingHeaders($response.headers);
   const result = { body: JSON.stringify(root) };
   if (Object.keys(headers).length > 0) result.headers = headers;
-  console.log(`${"[XianYu]"} ${SCRIPT_VERSION} cleaned ${url.split("?")[0]}`);
+  console.log(`[XianYu] ${SCRIPT_VERSION} cleaned ${url.split("?")[0]}`);
   $done(result);
 
   function normalizeArguments(value) {
@@ -156,36 +165,39 @@
   }
 
   function isHomeFeed(target) {
-    return /\/mtop\.taobao\.idlehome\.home\.nextfresh(?:\/|$)/i.test(target);
+    return /\/mtop\.taobao\.idlehome\.home\.nextfresh(?:\/|\?|$)/i.test(target);
   }
 
   function isHomeTabList(target) {
-    return /\/mtop\.taobao\.idlehome\.home\.(?:circle\.list|tabentry)(?:\/|$)/i.test(target);
+    return /\/mtop\.taobao\.idlehome\.home\.(?:circle\.list|tabentry)(?:\/|\?|$)/i.test(target);
+  }
+
+  function isHomeUpperOrStrategy(target) {
+    return /\/(?:mtop\.taobao\.wireless\.home\.xianyu\.awesome\.get|mtop\.taobao\.idle\.home\.whale\.modulet|mtop\.taobao\.idle\.common\.whale\.modulet|mtop\.taobao\.idlehome\.widget\.refresh\.get|mtop\.taobao\.idle\.user\.strategy\.(?:list|get|report))(?:\/|\?|$)/i.test(target);
   }
 
   function isPersonalPage(target) {
-    return /\/mtop\.idle\.user\.page\.my\.adapter(?:\/|$)/i.test(target);
+    return /\/mtop\.idle\.(?:user|seller)\.page\.my\.adapter(?:\/|\?|$)/i.test(target);
+  }
+
+  function isSearchShade(target) {
+    return /\/(?:mtop\.taobao\.idlemtopsearch\.(?:search\.shade|ai\.search\.shade|detailpage\.search\.shade|item\.search\.activate)|mtop\.taobao\.idle\.(?:trend\.search\.shade|safari\.shade\.get|item\.search\.activate))(?:\/|\?|$)/i.test(target);
   }
 
   function isSearchResponse(target) {
-    return /\/mtop\.taobao\.idlemtopsearch\.search(?:\/|$)/i.test(target) &&
-      !/\/mtop\.taobao\.idlemtopsearch\.search\.shade(?:\/|$)/i.test(target);
+    return /\/(?:mtop\.taobao\.idlemtopsearch\.(?:search|generalpage\.query)|mtop\.taobao\.idle\.trend\.search\.result)(?:\/|\?|$)/i.test(target);
   }
 
-  function cleanHomeFeedResponse(object, hideTabs, cleanFeed) {
+  function cleanHomeFeedResponse(object, hideTabs, cleanWidgets) {
     const data = object.data;
     if (!data || typeof data !== "object") return false;
     let didChange = false;
 
-    if (cleanFeed && Array.isArray(data.sections)) {
-      const next = data.sections.filter((section) => !isAdSection(section));
-      if (next.length !== data.sections.length) {
-        data.sections = next;
-        didChange = true;
-      }
-    }
+    // 首页信息流中的明确硬广常驻必删；运营/推广位随 CleanHomeFeed 开关清理
+    const checker = cleanWidgets ? isPromoSection : isHardAdSection;
+    didChange = filterArray(data, "sections", (item) => !checker(item)) || didChange;
 
-    if (cleanFeed) {
+    if (cleanWidgets) {
       if (Object.prototype.hasOwnProperty.call(data, "widgetReturnDO")) {
         delete data.widgetReturnDO;
         didChange = true;
@@ -196,11 +208,9 @@
       }
     }
 
-    if (hideTabs && Array.isArray(data.homeTopList)) {
-      if (data.homeTopList.length > 0) {
-        data.homeTopList = [];
-        didChange = true;
-      }
+    if (hideTabs && Array.isArray(data.homeTopList) && data.homeTopList.length > 0) {
+      data.homeTopList = [];
+      didChange = true;
     }
 
     return didChange;
@@ -222,20 +232,9 @@
       }
     }
 
-    if (Array.isArray(data.headList)) {
-      const next = data.headList.filter(isMainHead);
-      if (next.length !== data.headList.length) {
-        data.headList = next;
-        didChange = true;
-      }
-    }
-
-    if (data.next && Array.isArray(data.next.headList)) {
-      const next = data.next.headList.filter(isMainHead);
-      if (next.length !== data.next.headList.length) {
-        data.next.headList = next;
-        didChange = true;
-      }
+    didChange = filterArray(data, "headList", isMainHead) || didChange;
+    if (data.next && typeof data.next === "object") {
+      didChange = filterArray(data.next, "headList", isMainHead) || didChange;
     }
 
     if (
@@ -275,42 +274,32 @@
     return code === "main" || code === "recycle";
   }
 
-  function cleanPersonalResponse(object, cleanPage, cleanExtra) {
-    if (!cleanPage || !object.data || typeof object.data !== "object") return false;
+  function cleanHomeUpperOrStrategyResponse(object, target, cleanWidgets) {
+    if (/\/mtop\.taobao\.idle\.user\.strategy\./i.test(target)) {
+      if (cleanWidgets && Object.prototype.hasOwnProperty.call(object, "data")) {
+        delete object.data;
+        return true;
+      }
+      return false;
+    }
+
     const data = object.data;
-    const container = data.container && typeof data.container === "object"
-      ? data.container
-      : null;
+    if (!data || typeof data !== "object") return false;
     let didChange = false;
 
-    if (container) {
-      if (Array.isArray(container.sections)) {
-        const next = container.sections.filter((section) => !isAdSection(section));
-        if (next.length !== container.sections.length) {
-          container.sections = next;
-          didChange = true;
-        }
-      }
-      if (Array.isArray(container.extSections)) {
-        const next = container.extSections.filter((section) => !isAdSection(section));
-        if (next.length !== container.extSections.length) {
-          container.extSections = next;
-          didChange = true;
-        }
-      }
+    // 7.26.10 热启动上区 (whale.modulet) 与冷启动上区 (xianyu.awesome.get)：保留金刚位等功能区，仅移除硬广及横幅推广
+    const checker = cleanWidgets ? isHomeUpperPromoSection : isHardAdSection;
+    if (data.container && typeof data.container === "object") {
+      didChange = filterArray(data.container, "sections", (s) => !checker(s)) || didChange;
+      didChange = filterArray(data.container, "extSections", (s) => !checker(s)) || didChange;
     }
+    didChange = filterArray(data, "sections", (s) => !checker(s)) || didChange;
+    didChange = filterArray(data, "widgets", (s) => !checker(s)) || didChange;
+    didChange = filterArray(data, "list", (s) => !checker(s)) || didChange;
 
-    if (Array.isArray(data.extSections)) {
-      const next = data.extSections.filter((section) => !isAdSection(section));
-      if (next.length !== data.extSections.length) {
-        data.extSections = next;
-        didChange = true;
-      }
-    }
-
-    if (cleanExtra && Array.isArray(data.ability)) {
-      if (data.ability.length > 0) {
-        data.ability = [];
+    if (cleanWidgets && /\/mtop\.taobao\.idlehome\.widget\.refresh\.get/i.test(target)) {
+      if (Array.isArray(data.sections) && data.sections.length > 0) {
+        data.sections = [];
         didChange = true;
       }
     }
@@ -318,26 +307,66 @@
     return didChange;
   }
 
-  function cleanSearchResponse(object, cleanExtra) {
-    if (!cleanExtra || !object.data || typeof object.data !== "object") return false;
+  function isHomeUpperPromoSection(section) {
+    if (isPromoSection(section)) return true;
+    const meta = readSectionMeta(section);
+    return /(?:fish_mini_app_banner|fish_home_user_retention|activity|banner|popup|float)/i.test(
+      `${meta.template} ${meta.sectionCode} ${meta.key}`
+    );
+  }
+
+  function cleanPersonalResponse(object, cleanPage) {
     const data = object.data;
+    if (!data || typeof data !== "object") return false;
     let didChange = false;
 
-    if (Array.isArray(data.resultList)) {
-      const next = data.resultList.filter((item) => !isSearchAd(item));
-      if (next.length !== data.resultList.length) {
-        data.resultList = next;
+    const checker = cleanPage ? isPersonalPromoSection : isHardAdSection;
+    if (data.container && typeof data.container === "object") {
+      didChange = filterArray(data.container, "sections", (s) => !checker(s)) || didChange;
+      didChange = filterArray(data.container, "extSections", (s) => !checker(s)) || didChange;
+    }
+    didChange = filterArray(data, "sections", (s) => !checker(s)) || didChange;
+    didChange = filterArray(data, "extSections", (s) => !checker(s)) || didChange;
+    didChange = filterArray(data, "ability", (item) => !checker(item)) || didChange;
+
+    return didChange;
+  }
+
+  function isPersonalPromoSection(section) {
+    if (isPromoSection(section)) return true;
+    const meta = readSectionMeta(section);
+    return (
+      /^(?:my_fy26_recycle|my_fy26_community|fish_my_banner_card_2025)$/i.test(meta.template) ||
+      /^(?:recycle202511|card2025)$/i.test(meta.sectionCode) ||
+      /(?:fish_my_banner|fish_my_player_card)/i.test(`${meta.template} ${meta.sectionCode}`)
+    );
+  }
+
+  function cleanSearchShadeResponse(object, cleanSearch) {
+    if (!cleanSearch) return false;
+    if (Object.prototype.hasOwnProperty.call(object, "data")) {
+      delete object.data;
+      return true;
+    }
+    return false;
+  }
+
+  function cleanSearchResponse(object, cleanSearch) {
+    const data = object.data;
+    if (!data || typeof data !== "object") return false;
+    let didChange = false;
+
+    // 搜索结果中的明确硬广常驻必删；分类筛选/行情/活动等非硬广运营卡随 CleanSearchPromos 开关控制
+    const checker = cleanSearch ? isSearchPromoItem : isHardAdSection;
+    didChange = filterArray(data, "resultList", (item) => !checker(item)) || didChange;
+    didChange = filterArray(data, "sections", (item) => !checker(item)) || didChange;
+
+    if (cleanSearch) {
+      if (Object.prototype.hasOwnProperty.call(data, "resultPrefixBar")) {
+        delete data.resultPrefixBar;
         didChange = true;
       }
-    }
-
-    if (Object.prototype.hasOwnProperty.call(data, "resultPrefixBar")) {
-      delete data.resultPrefixBar;
-      didChange = true;
-    }
-
-    if (Array.isArray(data.topList)) {
-      if (data.topList.length > 0) {
+      if (Array.isArray(data.topList) && data.topList.length > 0) {
         data.topList = [];
         didChange = true;
       }
@@ -346,207 +375,204 @@
     return didChange;
   }
 
-  function isSearchAd(item) {
-    if (!item || typeof item !== "object") return false;
-    if (isAdSection(item)) return true;
-    const data = item.data && typeof item.data === "object" ? item.data : {};
-    const template = String(
-      (data.template && data.template.name) ||
-      (item.template && item.template.name) ||
-      ""
-    );
+  function isSearchPromoItem(item) {
+    if (isHardAdSection(item)) return true;
+    const meta = readSectionMeta(item);
     return (
-      template === "idlefish_search_card_category_select" ||
-      template === "idlefish_search_spu_market_publish"
+      /^idlefish_search_card_category_select(?:_single_column)?$/i.test(meta.template) ||
+      /^idlefish_search_spu_market_/i.test(meta.template) ||
+      /^(?:idlefish_search_business_activity|idle_search_result_new_redbag|idlefish_search_nps_card)$/i.test(meta.template)
     );
   }
 
-  function cleanExtraResponse(object, target) {
+  function cleanExtraResponse(object, target, cleanExtra) {
     const data = object.data;
     if (!data || typeof data !== "object") return false;
     let didChange = false;
+    const checker = cleanExtra ? isPromoSection : isHardAdSection;
 
     if (
-      /\/mtop\.taobao\.idle\.local\.(?:home|home\.feeds|home\.top)(?:\/|$)/i.test(target) ||
-      /\/mtop\.taobao\.idle\.home\.nextnearby(?:\/|$)/i.test(target)
+      /\/mtop\.taobao\.idle\.local\.(?:home|home\.feeds|home\.top)(?:\/|\?|$)/i.test(target) ||
+      /\/mtop\.taobao\.idle\.home\.(?:nextnearby|myattention)(?:\/|\?|$)/i.test(target) ||
+      /\/mtop\.taobao\.idle\.fun\.home\.feed\.list(?:\/|\?|$)/i.test(target) ||
+      /\/mtop\.taobao\.idlehome\.follow\.recommend\.card\.get(?:\/|\?|$)/i.test(target)
     ) {
-      didChange = cleanSectionArrays(data) || didChange;
+      didChange = filterArray(data, "sections", (s) => !checker(s)) || didChange;
+      didChange = filterArray(data, "cardList", (s) => !checker(s)) || didChange;
       if (data.data && typeof data.data === "object") {
-        didChange = cleanSectionArrays(data.data) || didChange;
+        didChange = filterArray(data.data, "sections", (s) => !checker(s)) || didChange;
+        didChange = filterArray(data.data, "cardList", (s) => !checker(s)) || didChange;
       }
     }
 
-    if (/\/mtop\.taobao\.idle\.local\.flow\.plat\.section(?:\/|$)/i.test(target)) {
+    if (/\/mtop\.taobao\.idle\.local\.(?:flow\.plat\.section|near\.by\.corner\.info)(?:\/|\?|$)/i.test(target)) {
       const holder = data.data && typeof data.data === "object" ? data.data : data;
-      if (Array.isArray(holder.components)) {
-        const next = holder.components.filter((component) => {
-          const key = String(
-            (component && (component.key || component.componentKey || component.name)) || ""
+      didChange = filterArray(holder, "sections", (s) => !checker(s)) || didChange;
+      if (cleanExtra) {
+        didChange = filterArray(holder, "components", (component) => {
+          const meta = readSectionMeta(component);
+          return !/(?:activity|advert|promotion|marketing|fish_home_activity_enter)/i.test(
+            `${meta.key} ${meta.template} ${meta.sectionCode}`
           );
-          return !/(?:activity|advert|promotion|marketing|fish_home_activity_enter)/i.test(key);
-        });
-        if (next.length !== holder.components.length) {
-          holder.components = next;
-          didChange = true;
-        }
+        }) || didChange;
       }
     }
 
-    if (/\/mtop\.taobao\.idle\.local\.nearby\.itemdetail\.enter(?:\/|$)/i.test(target)) {
-      if (Array.isArray(data.nearbyItemInfoList)) {
-        if (data.nearbyItemInfoList.length > 0) {
-          data.nearbyItemInfoList = [];
+    if (
+      cleanExtra &&
+      /\/mtop\.taobao\.idle\.local\.nearby\.itemdetail\.enter(?:\/|\?|$)/i.test(target)
+    ) {
+      didChange = clearArrays(data, ["nearbyItemInfoList"]) || didChange;
+      ["targetUrl", "name", "desc"].forEach((key) => {
+        if (data[key]) {
+          data[key] = "";
           didChange = true;
         }
-      }
-      if (data.targetUrl) {
-        data.targetUrl = "";
-        didChange = true;
-      }
-      if (data.name) {
-        data.name = "";
-        didChange = true;
-      }
-      if (data.desc) {
-        data.desc = "";
-        didChange = true;
-      }
+      });
       if (data.trackParams && data.trackParams.itemIds) {
         data.trackParams.itemIds = "";
         didChange = true;
       }
     }
 
-    if (/\/mtop\.taobao\.idle\.item\.recommend\.list(?:\/|$)/i.test(target)) {
-      if (Array.isArray(data.cardList)) {
-        if (data.cardList.length > 0) {
-          data.cardList = [];
-          didChange = true;
-        }
-      }
-    }
-
-    if (/\/mtop\.taobao\.idle\.playboy\.recommend(?:\/|$)/i.test(target)) {
-      if (Array.isArray(data.recommends)) {
-        data.recommends = [];
-        didChange = true;
-      }
-      if (Array.isArray(data.items)) {
-        data.items = [];
-        didChange = true;
-      }
-      if (data.next !== undefined) {
-        data.next = false;
-        didChange = true;
-      }
-    }
-
-    if (/\/mtop\.taobao\.idle\.fun\.follow\.often\.visit(?:\/|$)/i.test(target)) {
-      if (Array.isArray(data.sections)) {
-        if (data.sections.length > 0) {
-          data.sections = [];
-          didChange = true;
-        }
+    if (
+      /\/mtop\.taobao\.idle\.(?:item\.(?:recommend|elder\.recommend|wind\.recommend)\.list|minidetail\.(?:feeds|shopping\.guide\.feeds2)|home\.worthBuying\.similar\.recommend\.feeds)(?:\/|\?|$)/i.test(
+        target
+      )
+    ) {
+      if (cleanExtra) {
+        didChange = clearArrays(data, ["cardList", "sections", "feeds", "items", "list"]) || didChange;
+      } else {
+        ["cardList", "sections", "feeds", "items", "list"].forEach((key) => {
+          didChange = filterArray(data, key, (item) => !isHardAdSection(item)) || didChange;
+        });
       }
     }
 
     if (
-      /\/mtop\.taobao\.idle\.fun\.follow\.feed\.list(?:\/|$)/i.test(target) ||
-      /\/follow\.recommend\.feed\.list(?:\/|$)/i.test(target)
+      /\/mtop\.taobao\.idle\.(?:playboy\.recommend|item\.buy\.feeds)(?:\/|\?|$)/i.test(target)
     ) {
-      didChange = cleanSectionArrays(data) || didChange;
-      if (/\/follow\.recommend\.feed\.list(?:\/|$)/i.test(target)) {
-        if (Array.isArray(data.needDecryptKeys)) {
+      if (cleanExtra) {
+        didChange = clearArrays(data, ["recommends", "items", "sections", "cardList", "feeds", "list", "resultList"]) || didChange;
+        if (data.next !== undefined && data.next !== false) {
+          data.next = false;
+          didChange = true;
+        }
+      } else {
+        ["recommends", "items", "sections", "cardList", "feeds", "list", "resultList"].forEach((key) => {
+          didChange = filterArray(data, key, (item) => !isHardAdSection(item)) || didChange;
+        });
+      }
+    }
+
+    if (
+      cleanExtra &&
+      /\/mtop\.taobao\.(?:idlehome|idle\.fun)\.follow\.often\.visit(?:\/|\?|$)/i.test(target)
+    ) {
+      didChange = clearArrays(data, ["sections", "cardList", "list"]) || didChange;
+    }
+
+    if (/\/(?:mtop\.taobao\.(?:idle\.)?(?:fun\.)?)?follow(?:\.recommend)?\.feed\.list(?:\/|\?|$)/i.test(target)) {
+      didChange = filterArray(data, "sections", (s) => !checker(s)) || didChange;
+      if (cleanExtra && /recommend\.feed\.list(?:\/|\?|$)/i.test(target)) {
+        if (Array.isArray(data.needDecryptKeys) && data.needDecryptKeys.length > 0) {
           data.needDecryptKeys = [];
           didChange = true;
         }
-        if (data.nextPage !== undefined) {
+        if (Array.isArray(data.needDecryptKeysV2) && data.needDecryptKeysV2.length > 0) {
+          data.needDecryptKeysV2 = [];
+          didChange = true;
+        }
+        if (data.nextPage !== undefined && data.nextPage !== false) {
           data.nextPage = false;
           didChange = true;
         }
-        if (data.fitRecommendAB !== undefined) {
+        if (data.fitRecommendAB !== undefined && data.fitRecommendAB !== true) {
           data.fitRecommendAB = true;
           didChange = true;
         }
       }
     }
 
-    if (/\/mtop\.taobao\.idle\.home\.whale\.modulet(?:\/|$)/i.test(target)) {
-      if (
-        data.container &&
-        typeof data.container === "object" &&
-        Array.isArray(data.container.sections)
-      ) {
-        if (data.container.sections.length > 0) {
-          data.container.sections = [];
-          didChange = true;
-        }
-      }
-    }
-
-    if (/\/mtop\.taobao\.idlemessage\.session\.sync(?:\/|$)/i.test(target)) {
-      if (Array.isArray(data.sessions)) {
-        const next = data.sessions.filter((session) => {
-          return !(
-            session &&
-            session.session &&
-            String(session.session.sessionType) === "25"
-          );
-        });
-        if (next.length !== data.sessions.length) {
-          data.sessions = next;
-          didChange = true;
-        }
-      }
+    if (cleanExtra && /\/mtop\.taobao\.idlemessage\.session\.sync(?:\/|\?|$)/i.test(target)) {
+      didChange = filterArray(data, "sessions", (session) => {
+        return !(
+          session &&
+          session.session &&
+          String(session.session.sessionType) === "25"
+        );
+      }) || didChange;
     }
 
     return didChange;
   }
 
-  function cleanSectionArrays(holder) {
-    if (!holder || typeof holder !== "object") return false;
-    if (!Array.isArray(holder.sections)) return false;
-    const next = holder.sections.filter((section) => !isAdSection(section));
-    if (next.length === holder.sections.length) return false;
-    holder.sections = next;
+  function filterArray(holder, key, keepFn) {
+    if (!holder || typeof holder !== "object" || !Array.isArray(holder[key])) return false;
+    const next = holder[key].filter(keepFn);
+    if (next.length === holder[key].length) return false;
+    holder[key] = next;
     return true;
   }
 
-  function isAdSection(section) {
+  function clearArrays(holder, keys) {
+    if (!holder || typeof holder !== "object") return false;
+    let didChange = false;
+    keys.forEach((key) => {
+      if (Array.isArray(holder[key]) && holder[key].length > 0) {
+        holder[key] = [];
+        didChange = true;
+      }
+    });
+    return didChange;
+  }
+
+  function readSectionMeta(section) {
+    if (!section || typeof section !== "object") {
+      return { bizType: "", template: "", sectionCode: "", key: "" };
+    }
+    const data = section.data && typeof section.data === "object" ? section.data : section;
+    return {
+      bizType: String((data && data.bizType) || section.bizType || ""),
+      template: String(
+        (section.template && section.template.name) ||
+        (data && data.template && data.template.name) ||
+        ""
+      ),
+      sectionCode: String(
+        section.sectionBizCode || (data && data.sectionBizCode) || ""
+      ),
+      key: String(
+        section.key || section.componentKey || section.name ||
+        (data && (data.key || data.componentKey || data.name)) || ""
+      )
+    };
+  }
+
+  function isHardAdSection(section) {
     if (!section || typeof section !== "object") return false;
     if (hasAdSignal(section, 0)) return true;
 
-    const data = section.data && typeof section.data === "object"
-      ? section.data
-      : section;
-    const bizType = String(
-      (data && data.bizType) || section.bizType || ""
-    );
-    if (/^(?:ad|ads|advert|advertise|advertisement|homepage|promotion|marketing)$/i.test(bizType)) {
+    const meta = readSectionMeta(section);
+    if (/^(?:ad|ads|advert|advertise|advertisement)$/i.test(meta.bizType)) {
       return true;
     }
+    if (/(?:fish_home_advertise_card|fish_local_advertise_card|detail_recommend_ad_card|advertise|ad_card)/i.test(meta.template)) {
+      return true;
+    }
+    return /(?:advert)/i.test(meta.sectionCode);
+  }
 
-    const template = String(
-      (section.template && section.template.name) ||
-      (data && data.template && data.template.name) ||
-      ""
-    );
-    if (/(?:advertise|ad_card|marketing|promotion|yunying|seafood_market|chat_room|wanjia|huiwan|recommend_card|game_banner)/i.test(template)) {
+  function isPromoSection(section) {
+    if (isHardAdSection(section)) return true;
+    const meta = readSectionMeta(section);
+    if (/^(?:homepage|promotion|marketing)$/i.test(meta.bizType)) {
       return true;
     }
-    if (/^(?:my_fy26_recycle|my_fy26_community)$/i.test(template)) {
+    if (/(?:marketing|promotion|yunying|seafood_market|chat_room|wanjia|huiwan|recommend_card|game_banner)/i.test(meta.template)) {
       return true;
     }
-
-    const sectionCode = String(
-      (section.sectionBizCode) ||
-      (data && data.sectionBizCode) ||
-      ""
-    );
-    if (/^(?:recycle202511|card2025)$/i.test(sectionCode)) {
-      return true;
-    }
-    return /(?:advert|promotion|marketing|recommend|wanjia|huiwan|invite|game_banner)/i.test(sectionCode);
+    return /(?:promotion|marketing|recommend|wanjia|huiwan|invite|game_banner)/i.test(meta.sectionCode);
   }
 
   function hasAdSignal(value, depth) {
