@@ -1,30 +1,37 @@
 # Loon 插件
 
+## 去广告、增强与工具
+
 | 插件 | 功能 | 独立业务开关 |
 | :--- | :--- | :--- |
-| [**DaiDaiPanel.plugin**](./DaiDaiPanel.plugin) (v1.1.0) | **呆呆面板**：微信读书 / 移动云盘 / 扫描全能王 / 中国电信凭据捕获并自动同步 | `weread` `yundisk` `camscanner` `telecom` |
 | [**ChinaMobile.plugin**](./ChinaMobile.plugin) (v1.0.21) | **中国移动**：净化开屏、首页轮播、专区横幅、和包钱包营销浮层与「我的」弹窗 | HideCarousel 轮播总控及全功能细分开关 |
 | [**XianYu.plugin**](./XianYu.plugin) (v1.1.0) | **闲鱼**：去广告与页面净化，直删激励短剧广告，支持 5 项页面精简开关 | `HideHomeTabs` `CleanHomeFeed` `CleanPersonalPage` `CleanSearchPromos` `CleanExtraPromos` |
 | [`WeReadEnhance.plugin`](./WeReadEnhance.plugin) (v4.2.1) | 微信读书：去广告、去更新弹窗、解除试听限制 | 内置总开关 |
 | [**BilibiliFix.plugin**](./BilibiliFix.plugin) (v2.8.7) | **哔哩哔哩 𝕏 (白B专用)**：空降助手、分区修复、扫码登录、画质解锁 | 内置总开关 |
 | [`PixivEnhanced.plugin`](./PixivEnhanced.plugin) (v4.5.12) | Pixiv：全页面汉化、AI 漫画翻译、设置中心 | 内置总开关 |
 | [`QzoneAdBlock.plugin`](./QzoneAdBlock.plugin) (v1.1.0) | QQ空间：广告与营销内容屏蔽 | 规则型，无需开关 |
-| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.2) | **QQ音乐**：自动签到、金币任务领奖与抽奖，抓取登录状态弹窗提示并自动续期；定时表达式可自定义 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数 |
 | [`GitHubPushTime.plugin`](./GitHubPushTime.plugin) (v1.2.0) | GitHub：星标列表显示最近推送时间 | 内置总开关 |
 | [`LoonMonitor.plugin`](./LoonMonitor.plugin) (v1.5.0) | 为 iOS 桌面小组件提供运行状态与流量数据 | 内置总开关 |
-| [`camscanner.plugin`](./camscanner.plugin) (v1.6.1) | 扫描全能王：抓取 + 每日签到 | `cookie_capture` `sign_in` |
 | [`PixivAdBlock.plugin`](./PixivAdBlock.plugin) (v1.0.1) | Pixiv：小说广告过滤、图片镜像与 Premium 属性注入 (chaoscard 原作) | 规则型，无需开关 |
 | [`PSBC.plugin`](./PSBC.plugin) (v1.0.2) | 邮储银行：屏蔽开屏广告、摇一摇与静态资源拦截 (chaoscard 原作) | 规则型，无需开关 |
 | [`Telegram.plugin`](./Telegram.plugin) (v1.1.0) | Telegram 增强：优质 IP 调度防转圈、外部 t.me 链接跳转客户端 (chaoscard 原作) | `t.me_redirect` 客户端选择 |
 | [**YouTube_Ad.plugin**](./YouTube_Ad.plugin) (v1.1.1) | **去广告**：广告 / 短片按钮 / 商品 / 竖屏直播尽除；高码率、通勤模式、画中画、字幕机翻俱备 | `autoHd` `jumpAhead` `onTheGo` `translation_enabled` 等 11 项精细开关 |
 | [**TencentVideo.plugin**](./TencentVideo.plugin) (v1.6.4) | **全量净化**：开屏 / 前贴 / 中插 / 暂停 / 后贴 / 激励 / VIP 营销尽数移除 | `HideShortDrama` `HideVipTab` `HideGoods` 三个底栏开关；默认隐藏短剧与好物，VIP 会员底栏按需隐藏 |
-| [**TencentVideoCheckin.plugin**](./TencentVideoCheckin.plugin) (v1.5.0) | **抓取与每日任务**：App 内进会员中心直接抓 Cookie（免小程序/浏览器），自动续期后每日签到领 V力值，并自动抽奖与领券（推送 CDKey）；金币中心自动跑每日登录+抽奖（大转盘/盲盒/老虎机） | `capture` `checkin` `lottery` `coupon` `goldcoin` 五个独立开关 |
 | [**TestFlightRelay.plugin**](./TestFlightRelay.plugin) (v1.0.0) | **TestFlight 中转**：请求本地应答、多账号索引合并与详情缓存，Loon 原生适配 | 内置请求脚本 + 5 分钟会话刷新 |
 | [**Duolingo.plugin**](./Duolingo.plugin) (v3.0.0) | **订阅解锁**：注入 Gold 家庭订阅，解锁免广告 / 无限心 / AI 功能 (j4gm4g 原作) | 规则型，无需开关 |
 | [**MiguMusic.plugin**](./MiguMusic.plugin) (v1.0.1) | **去广告**：关闭开屏与运营广告、清空营销位、注入 no_ads 权益、拦截推广 SDK | 规则型，无需开关 |
 | [`XczCandle.plugin`](./XczCandle.plugin) (v1.0.0) | 西窗烛：会员标记注入，解锁客户端本地会员分支（ddgksf2013 原作，上游已下架留存版） | 规则型，无需开关 |
 | [`APNsProxy.plugin`](./APNsProxy.plugin) (v1.0.0) | APNs 分流：Apple 推送流量走代理，解决大陆网络下 Telegram/WhatsApp 退后台收不到推送（Muse 原作） | 规则型，无需开关 |
 | [`DevLoopback.plugin`](./DevLoopback.plugin) (v1.0.0) | 本机开发服务回环：通过 `include-tun` 让 `10.7.0.1/32` 进入 TUN，并以 `IP Rewrite` reflect 回环（bb 原作，上游已下架留存版） | 规则型，无需开关 |
+
+## 签到与自动任务
+
+| 插件 | 功能 | 独立业务开关 |
+| :--- | :--- | :--- |
+| [**DaiDaiPanel.plugin**](./DaiDaiPanel.plugin) (v1.1.0) | **呆呆面板**：微信读书 / 移动云盘 / 扫描全能王 / 中国电信凭据捕获并自动同步 | `weread` `yundisk` `camscanner` `telecom` |
+| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.2) | **QQ音乐**：自动签到、金币任务领奖与抽奖，抓取登录状态弹窗提示并自动续期；定时表达式可自定义 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数 |
+| [**TencentVideoCheckin.plugin**](./TencentVideoCheckin.plugin) (v1.5.0) | **抓取与每日任务**：App 内进会员中心直接抓 Cookie（免小程序/浏览器），自动续期后每日签到领 V力值，并自动抽奖与领券（推送 CDKey）；金币中心自动跑每日登录+抽奖（大转盘/盲盒/老虎机） | `capture` `checkin` `lottery` `coupon` `goldcoin` 五个独立开关 |
+| [`camscanner.plugin`](./camscanner.plugin) (v1.6.1) | 扫描全能王：抓取 + 每日签到 | `cookie_capture` `sign_in` |
 
 ## 使用
 
