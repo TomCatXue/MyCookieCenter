@@ -1,5 +1,5 @@
 #!name = 哔哩哔哩 𝕏
-#!desc = [白B专用] 哔哩哔哩增强版：包含SponsorBlock空降助手、新版gRPC卡片分区与多级子分类优化(含港澳台及快捷访问)、扫码登录原生签名修复、新版多Tab分类收藏升级、1080P高码率画质解锁、大会员凭证解锁。
+#!desc = [白B专用] 哔哩哔哩增强版：包含SponsorBlock空降助手、新版gRPC卡片分区与多级子分类优化(含港澳台及快捷访问)、扫码登录原生签名修复、流量免流浮窗屏蔽、新版多Tab分类收藏升级、1080P高码率画质解锁、大会员凭证解锁。
 #!openUrl = https://apps.apple.com/app/id736536022
 #!author = TomCatXue
 #!homepage = https://github.com/TomCatXue/MyCookieCenter
@@ -7,8 +7,8 @@
 #!tag = 去广告,空降助手,画质解锁,Bilibili
 #!source = 680bb3baca8580ec12ce372d38d23d948daa497c86aa73421b0977c472e25c23, 6395745477887a1ecf95e339076b4c05db6e454f17eba52957abbc30f60ecaa7
 #!type = normal
-#!version = 2.8.6
-#!date = 2026-12-10 14:43
+#!version = 2.8.7
+#!date = 2026-12-19 13:55
 
 [Argument]
 bsb = switch, true, tag = [空降助手] 跳过视频内插播广告, desc = 自动跳过视频内的赞助插播、片头、片尾等片段
@@ -70,11 +70,15 @@ response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.interface\.
 # 移除搜索框默认词
 response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.interface\.v1\.Search\/DefaultWords$/i then response.body.mock("text", "AAAAACEaHeaQnOe0ouinhumikeOAgeeVquWJp+aIlnVw5Li7KAE=", 200, true)
 
+# 移除播放页流量免流浮窗 (TFInfo)
+response if ${url} ~= /^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.view\.v1\.View\/TFInfo$/i then response.body.mock("text", "AAAAAAA=", 200, true)
+response if ${url} ~= /^https:\/\/(?:grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.view\.v1\.View\/TFInfo$/i then response.header.add("grpc-status", "0")
+
 # 移除视频播放结束推广/追番/点赞推荐卡片
-response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.(view\.v1\.View\/TFInfo|viewunite\.v1\.View\/(PlayPause|ViewEndPage))$/i then response.body.mock("text", "AAAAAAA=", 200, true)
+response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.viewunite\.v1\.View\/(PlayPause|ViewEndPage)$/i then response.body.mock("text", "AAAAAAA=", 200, true)
 
 # 为上述 gRPC Mock 接口与原生分区接口补充 grpc-status=0 (防止新版客户端因缺少状态头触发错误断流)
-response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.(interface\.v1\.(Teenagers\/ModeStatus|Search\/DefaultWords)|view\.v1\.View\/TFInfo|viewunite\.v1\.View\/(PlayPause|ViewEndPage))$/i then response.header.add("grpc-status", "0")
+response if ${url} ~= /^https:\/\/grpc\.biliapi\.net\/bilibili\.app\.(interface\.v1\.(Teenagers\/ModeStatus|Search\/DefaultWords)|viewunite\.v1\.View\/(PlayPause|ViewEndPage))$/i then response.header.add("grpc-status", "0")
 response if ${url} ~= /^https:\/\/(grpc\.biliapi\.net|app\.bilibili\.com)\/bilibili\.app\.show\.v1\.(Mixture\/(RegionIndex|RegionList)|Rank\/RankRegionList)$/i then response.header.add("grpc-status", "0")
 
 # 阻断 STUN 实时通信 P2P 穿透
