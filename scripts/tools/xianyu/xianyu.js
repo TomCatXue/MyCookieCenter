@@ -2,8 +2,8 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-19.r3
- * @Updated: 2026-12-19 15:35
+ * @Version: 2026-12-19.r4
+ * @Updated: 2026-12-19 16:05
  *
  * 适配版本：闲鱼 7.26.10 (54575404) / 7.29.50 (60796085)
  * 说明：
@@ -32,7 +32,7 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-19.r3";
+  const SCRIPT_VERSION = "2026-12-19.r4";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
@@ -104,7 +104,7 @@
   } else if (isHomeUpperOrStrategy(url)) {
     changed = cleanHomeUpperOrStrategyResponse(root, url, cleanHomeFeed) || changed;
   } else if (isPersonalPage(url)) {
-    changed = cleanPersonalResponse(root, cleanPersonalPage) || changed;
+    changed = cleanPersonalResponse(root, cleanPersonalPage, cleanExtraPromos) || changed;
   } else if (isSearchShade(url)) {
     changed = cleanSearchShadeResponse(root, cleanSearchPromos) || changed;
   } else if (isSearchResponse(url)) {
@@ -315,7 +315,7 @@
     );
   }
 
-  function cleanPersonalResponse(object, cleanPage) {
+  function cleanPersonalResponse(object, cleanPage, cleanExtra) {
     const data = object.data;
     if (!data || typeof data !== "object") return false;
     let didChange = false;
@@ -327,9 +327,16 @@
     }
     didChange = filterArray(data, "sections", (s) => !checker(s)) || didChange;
     didChange = filterArray(data, "extSections", (s) => !checker(s)) || didChange;
-    didChange = filterArray(data, "ability", (item) => !checker(item)) || didChange;
+    didChange = filterArray(data, "ability", (item) => !isPersonalAbilityPromo(item, cleanPage, cleanExtra)) || didChange;
 
     return didChange;
+  }
+
+  function isPersonalAbilityPromo(item, cleanPage, cleanExtra) {
+    if (typeof item === "string") {
+      return Boolean((cleanPage || cleanExtra) && /^(?:feeds|recommend|guess|game|coin|promotion|marketing)$/i.test(item));
+    }
+    return cleanPage ? isPersonalPromoSection(item) : isPersonalDirectDeleteSection(item);
   }
 
   function isCorePersonalSection(meta) {
