@@ -7,21 +7,21 @@
 #!icon = https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/xianyu.png
 #!source = 9444670cb7c151f54cec22fcad54bada8359143670ac2f5ca725e729fa098039, c5529e0e6691f5723c62e84aca545602d2a7bebc55eb181e7744fec85e202eeb
 #!type = normal
-#!version = 1.1.0
-#!date = 2026-12-19 14:43
+#!version = 1.1.1
+#!date = 2026-12-19 15:25
 #!tag = 去广告, 闲鱼
 
 # 基于闲鱼 7.26.10 (54575404) 与 7.29.50 (60796085) 的 IPA/HAR 逆向重写：
-# 1. 硬广与激励/短剧广告（开屏、ADX、game.iaa.ads、play.ad.event.push、BeiZi/OneDJX/Tanx、信息流/搜索广告卡）默认直接屏蔽，不受开关影响。
+# 1. 硬广、激励/短剧广告及个人页底部无关模块（闲鱼游戏、闲鱼币、card2025/card2026、Basic_Native_my_community、免费短剧、现金签到等）默认直接删除，不受开关影响。
 # 2. 顶部频道与首页运营/悬浮胶囊由 HideHomeTabs、CleanHomeFeed 分层控制；awesome.get / whale.modulet 保留金刚位等正常功能区。
-# 3. 个人页覆盖 user/seller 双端点，支持 card2025 / recycle202511 / my_fy26_recycle / my_fy26_community / player 等新版卡片。
+# 3. 个人页覆盖 user/seller 双端点，支持通过 sectionBizCode / template / render 精确清理娱乐与营销卡片，同时保留我的交易与常用工具。
 # 4. 搜索词与搜索推广卡片从无条件 Rewrite 迁入 CleanSearchPromos 开关统一控制，同时硬广卡片仍保持强过滤。
 # 5. 关注/同城/详情/消息推荐位由 CleanExtraPromos 控制，并过滤消息页 sessionType=25 推广会话。
 
 [Argument]
 HideHomeTabs = switch,true,tag=[首页] 精简顶部频道与浮动提示,desc=仅保留推荐与主导航标签，关闭后恢复全部频道
 CleanHomeFeed = switch,true,tag=[首页] 清理信息流与运营位,desc=删除推广卡、闲鱼币/发布胶囊与首页留存横幅，保留普通商品卡与金刚位
-CleanPersonalPage = switch,true,tag=[我的] 清理个人页推广卡,desc=隐藏店铺邀请、玩家/回收卡片与推荐工具入口，保留核心资产与交易功能
+CleanPersonalPage = switch,true,tag=[我的] 清理其余营销入口,desc=闲鱼游戏/闲鱼币等底部娱乐卡已直接删除；此开关控制其余商店/玩家/ability营销推荐，保留核心交易与常用工具
 CleanSearchPromos = switch,true,tag=[搜索] 清理底纹热词与推广卡,desc=清理搜索栏底纹填充词、分类推广卡、SPU 市场卡与活动卡片
 CleanExtraPromos = switch,true,tag=[其他] 清理关注/同城/详情/消息推荐,desc=清理关注常逛/猜你喜欢、同城推广、详情页推荐与消息流推广会话
 
@@ -36,6 +36,7 @@ DOMAIN-SUFFIX,beizi.biz,REJECT
 DOMAIN,ssp.iytcdn.com,REJECT
 DOMAIN,pre-ssp.iytcdn.com,REJECT
 # 阿里妈妈 Tanx 与穿山甲埋点上报
+DOMAIN,df.tanx.com,REJECT
 DOMAIN,ifs.tanx.com,REJECT
 DOMAIN,ef-dongfeng.tanx.com,REJECT
 DOMAIN,click.tanx.com,REJECT
@@ -62,19 +63,19 @@ request if ${url} ~= /^https?:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.idle
 
 [Script]
 # 首页信息流：硬广恒过滤，CleanHomeFeed 控制运营/推广卡，HideHomeTabs 控制顶栏字段
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${HideHomeTabs}, ${CleanHomeFeed}}) with tag="闲鱼·首页信息流", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.nextfresh\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${HideHomeTabs}, ${CleanHomeFeed}}) with tag="闲鱼·首页信息流", timeout=20, requires_body=true
 # 首页顶部频道：circle.list /2.0 与 tabentry
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.(?:circle\.list|tabentry)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${HideHomeTabs}}) with enable=${HideHomeTabs}, tag="闲鱼·顶部频道", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.taobao\.idlehome\.home\.(?:circle\.list|tabentry)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${HideHomeTabs}}) with enable=${HideHomeTabs}, tag="闲鱼·顶部频道", timeout=20, requires_body=true
 # 首页悬浮策略、胶囊、金刚位/首页模块：保留金刚位，按开关清理推广横幅与闲鱼币/发布胶囊
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.wireless\.home\.xianyu\.awesome\.get|mtop\.taobao\.idle\.home\.whale\.modulet|mtop\.taobao\.idle\.common\.whale\.modulet|mtop\.taobao\.idlehome\.widget\.refresh\.get|mtop\.taobao\.idle\.user\.strategy\.(?:list|get|report))(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${CleanHomeFeed}}) with tag="闲鱼·首页运营位", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.wireless\.home\.xianyu\.awesome\.get|mtop\.taobao\.idle\.home\.whale\.modulet|mtop\.taobao\.idle\.common\.whale\.modulet|mtop\.taobao\.idlehome\.widget\.refresh\.get|mtop\.taobao\.idle\.user\.strategy\.(?:list|get|report))(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${CleanHomeFeed}}) with tag="闲鱼·首页运营位", timeout=20, requires_body=true
 # 个人页：user/seller 双端入口，硬广恒过滤，推广卡与营销工具入口按开关清理
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.idle\.(?:user|seller)\.page\.my\.adapter\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${CleanPersonalPage}}) with tag="闲鱼·个人页", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/mtop\.idle\.(?:user|seller)\.page\.my\.adapter\//i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${CleanPersonalPage}}) with tag="闲鱼·个人页", timeout=20, requires_body=true
 # 搜索底纹与激活推荐词：由 CleanSearchPromos 开关控制
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idlemtopsearch\.(?:search\.shade|ai\.search\.shade|detailpage\.search\.shade|item\.search\.activate)|mtop\.taobao\.idle\.(?:trend\.search\.shade|safari\.shade\.get|item\.search\.activate))(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${CleanSearchPromos}}) with enable=${CleanSearchPromos}, tag="闲鱼·搜索底纹", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idlemtopsearch\.(?:search\.shade|ai\.search\.shade|detailpage\.search\.shade|item\.search\.activate)|mtop\.taobao\.idle\.(?:trend\.search\.shade|safari\.shade\.get|item\.search\.activate))(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${CleanSearchPromos}}) with enable=${CleanSearchPromos}, tag="闲鱼·搜索底纹", timeout=20, requires_body=true
 # 搜索结果与趋势搜索：硬广恒过滤，分类/市场/活动推广卡由 CleanSearchPromos 控制
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idlemtopsearch\.(?:search|generalpage\.query)|mtop\.taobao\.idle\.trend\.search\.result)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${CleanSearchPromos}}) with tag="闲鱼·搜索结果", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idlemtopsearch\.(?:search|generalpage\.query)|mtop\.taobao\.idle\.trend\.search\.result)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${CleanSearchPromos}}) with tag="闲鱼·搜索结果", timeout=20, requires_body=true
 # 同城、关注、详情/半屏详情、消息推荐与推广会话
-response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idle\.local\.(?:home|home\.feeds|home\.top|flow\.plat\.section|near\.by\.corner\.info|nearby\.itemdetail\.enter)|mtop\.taobao\.idle\.home\.(?:nextnearby|myattention|worthBuying\.similar\.recommend\.feeds)|mtop\.taobao\.idlehome\.follow\.(?:often\.visit|recommend\.card\.get)|mtop\.taobao\.idle\.fun\.(?:home\.feed\.list|follow\.often\.visit|follow\.feed\.list)|(?:mtop\.taobao\.(?:idle\.)?)?follow\.recommend\.feed\.list|mtop\.taobao\.idle\.item\.(?:recommend\.list|elder\.recommend\.list|wind\.recommend\.list|buy\.feeds)|mtop\.taobao\.idle\.minidetail\.(?:feeds|shopping\.guide\.feeds2)|mtop\.taobao\.idle\.playboy\.recommend|mtop\.taobao\.idlemessage\.session\.sync)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=408d9ae4", {${CleanExtraPromos}}) with tag="闲鱼·推荐位与消息", timeout=20, requires_body=true
+response if ${url} ~= /^https:\/\/(?:g-)?acs\.m\.goofish\.com\/gw\/(?:mtop\.taobao\.idle\.local\.(?:home|home\.feeds|home\.top|flow\.plat\.section|near\.by\.corner\.info|nearby\.itemdetail\.enter)|mtop\.taobao\.idle\.home\.(?:nextnearby|myattention|worthBuying\.similar\.recommend\.feeds)|mtop\.taobao\.idlehome\.follow\.(?:often\.visit|recommend\.card\.get)|mtop\.taobao\.idle\.fun\.(?:home\.feed\.list|follow\.often\.visit|follow\.feed\.list)|(?:mtop\.taobao\.(?:idle\.)?)?follow\.recommend\.feed\.list|mtop\.taobao\.idle\.item\.(?:recommend\.list|elder\.recommend\.list|wind\.recommend\.list|buy\.feeds)|mtop\.taobao\.idle\.minidetail\.(?:feeds|shopping\.guide\.feeds2)|mtop\.taobao\.idle\.playboy\.recommend|mtop\.taobao\.idlemessage\.session\.sync)(?:\/|$)/i then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/xianyu/xianyu.js?v=aa13c5ff", {${CleanExtraPromos}}) with tag="闲鱼·推荐位与消息", timeout=20, requires_body=true
 
 [MitM]
 hostname = acs.m.goofish.com, g-acs.m.goofish.com

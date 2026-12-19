@@ -2,12 +2,12 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-19.r1
- * @Updated: 2026-12-19 14:35
+ * @Version: 2026-12-19.r2
+ * @Updated: 2026-12-19 15:25
  *
  * 适配版本：闲鱼 7.26.10 (54575404) / 7.29.50 (60796085)
  * 说明：
- *   - 明确硬广（idle_ad_*、isAliMaMaAD、广告卡片模板）常驻过滤，不依赖开关；
+ *   - 明确硬广（idle_ad_*、isAliMaMaAD、广告卡片模板）及个人页底部无关模块（闲鱼游戏、闲鱼币、免费短剧、现金签到、card2025/card2026/Basic_Native_my_community）常驻直接删除，不依赖开关；
  *   - 开屏、三方广告 SDK（BeiZi / OneDJX 短剧 / Tanx / 字节监控）及激励短剧接口由插件直拒；
  *   - 5 个精简开关控制页面/功能精简：HideHomeTabs / CleanHomeFeed / CleanPersonalPage / CleanSearchPromos / CleanExtraPromos。
  *
@@ -32,7 +32,7 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-19.r1";
+  const SCRIPT_VERSION = "2026-12-19.r2";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
@@ -320,7 +320,7 @@
     if (!data || typeof data !== "object") return false;
     let didChange = false;
 
-    const checker = cleanPage ? isPersonalPromoSection : isHardAdSection;
+    const checker = cleanPage ? isPersonalPromoSection : isPersonalDirectDeleteSection;
     if (data.container && typeof data.container === "object") {
       didChange = filterArray(data.container, "sections", (s) => !checker(s)) || didChange;
       didChange = filterArray(data.container, "extSections", (s) => !checker(s)) || didChange;
@@ -332,14 +332,62 @@
     return didChange;
   }
 
-  function isPersonalPromoSection(section) {
-    if (isPromoSection(section)) return true;
-    const meta = readSectionMeta(section);
+  function isCorePersonalSection(meta) {
     return (
-      /^(?:my_fy26_recycle|my_fy26_community|fish_my_banner_card_2025)$/i.test(meta.template) ||
-      /^(?:recycle202511|card2025)$/i.test(meta.sectionCode) ||
-      /(?:fish_my_banner|fish_my_player_card)/i.test(`${meta.template} ${meta.sectionCode}`)
+      /^(?:user\d*|trade\d*|entry\d*)$/i.test(meta.sectionCode) ||
+      /^my_fy\d+_(?:user_info|trade|tools)$/i.test(meta.template)
     );
+  }
+
+  function isPersonalDirectDeleteSection(section) {
+    if (isHardAdSection(section)) return true;
+    const meta = readSectionMeta(section);
+    if (isCorePersonalSection(meta)) return false;
+
+    if (
+      /^(?:card\d{4}|recycle\d{4,}|community)$/i.test(meta.sectionCode) ||
+      /^(?:my_fy\d+_(?:recycle|community)|fish_my_banner_card_\d+|Basic_Native_my_community)$/i.test(meta.template) ||
+      /^(?:Basic_Native_my_community)$/i.test(meta.render) ||
+      /(?:fish_my_banner|fish_my_player_card|Basic_Native_my_community)/i.test(`${meta.template} ${meta.render} ${meta.sectionCode}`)
+    ) {
+      return true;
+    }
+
+    if (section && section.item && typeof section.item === "object") {
+      if (Object.prototype.hasOwnProperty.call(section.item, "coin")) {
+        return true;
+      }
+      if (hasDirectDeleteCardSignal(section.item, 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function hasDirectDeleteCardSignal(value, depth) {
+    if (!value || typeof value !== "object" || depth > 5) return false;
+    if (Array.isArray(value)) {
+      return value.some((item) => hasDirectDeleteCardSignal(item, depth + 1));
+    }
+    const keys = Object.keys(value);
+    for (let index = 0; index < keys.length; index += 1) {
+      const val = value[keys[index]];
+      if (typeof val === "string") {
+        if (/(?:fish_coin_game|fy\d*-fish-game|moyu-project\/(?:fish-pool|daily-welfare|fish-attract-new)|fleamarket:\/\/youkuplayer)/i.test(val)) {
+          return true;
+        }
+      } else if (val && typeof val === "object" && hasDirectDeleteCardSignal(val, depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function isPersonalPromoSection(section) {
+    if (isPersonalDirectDeleteSection(section)) return true;
+    const meta = readSectionMeta(section);
+    if (isCorePersonalSection(meta)) return false;
+    return isPromoSection(section);
   }
 
   function cleanSearchShadeResponse(object, cleanSearch) {
@@ -529,7 +577,7 @@
 
   function readSectionMeta(section) {
     if (!section || typeof section !== "object") {
-      return { bizType: "", template: "", sectionCode: "", key: "" };
+      return { bizType: "", template: "", render: "", sectionCode: "", key: "" };
     }
     const data = section.data && typeof section.data === "object" ? section.data : section;
     return {
@@ -538,6 +586,9 @@
         (section.template && section.template.name) ||
         (data && data.template && data.template.name) ||
         ""
+      ),
+      render: String(
+        section.render || (data && data.render) || ""
       ),
       sectionCode: String(
         section.sectionBizCode || (data && data.sectionBizCode) || ""
