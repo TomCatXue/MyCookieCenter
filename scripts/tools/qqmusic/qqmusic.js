@@ -3,12 +3,21 @@
 @Name：QQ音乐 签到与金币领奖（Loon 适配版）
 @Author：TG@ZenMoFiShi
 @Upstream：https://github.com/ZenmoFeiShi/Qx/blob/main/qqmusic.js
-@Version：2.0.2
+@Version：2.0.3
 @使用：进入 QQ 音乐金币签到页更新本机登录状态。任务需在客户端完成，只领取已可领的奖励。每轮启动和每次签到、领奖、抽奖前等待 2 秒。
-@说明：基于原作者 2.0.1 业务逻辑适配 Loon / Surge / Quantumult X / Stash 运行层；2.0.2 新增抓取登录状态成功弹窗，并在汇总中展示自动续期结果。
+@说明：基于原作者 2.0.1 业务逻辑适配 Loon / Surge / Quantumult X / Stash 运行层；2.0.2 新增抓取登录状态成功弹窗与续期结果展示；2.0.3 默认定时任务静默，可通过 notifyTask 开关恢复汇总通知。
 */
-const VERSION = '2.0.2';
+const VERSION = '2.0.3';
 const SCRIPT_VERSION = VERSION;
+const TASK_NOTIFY = (() => {
+    if (typeof $argument === 'object' && $argument) {
+        return $argument.notifyTask === true || $argument.notifyTask === 'true' || $argument.notifyTask === 1 || $argument.notifyTask === '1';
+    }
+    if (typeof $argument === 'string') {
+        return $argument.split('&').some(part => part === 'notifyTask=true' || part === 'notifyTask=1');
+    }
+    return false;
+})();
 const INTERVAL = 2000;
 const WINDOW_MS = 50000;
 const LOCK = 'qqmusic_qx_lock';
@@ -120,6 +129,10 @@ function notify(title, subtitle, body) {
             $notify(title, subtitle, body);
         }
     } catch (_) {}
+}
+
+function notifyTask(title, subtitle, body) {
+    if (TASK_NOTIFY) notify(title, subtitle, body);
 }
 
 function fetchJSON(url, body, cookie) {
@@ -649,7 +662,7 @@ function summarize(stats) {
     if (stats.issues.length) parts.push('异常 ' + stats.issues.length + ' 项：' + stats.issues.slice(0,3).join('；'));
     qlog('汇总',parts.join(' ｜ '));
     if (stats.first || stats.paid.size || stats.draws || stats.daily.length || stats.issues.length || stats.unknown.size || stats.reconciled || stats.later) {
-        notify('QQ音乐 · ' + VERSION, parts[0], parts.slice(1).join('\n'));
+        notifyTask('QQ音乐 · ' + VERSION, parts[0], parts.slice(1).join('\n'));
     }
 }
 
@@ -662,7 +675,7 @@ function today(value) {
 async function run() {
     const data = read(QK, null);
     if (!data || !data.uin || !data.authst) {
-        notify('QQ音乐 · ' + VERSION,'没有本机登录状态','启用本插件后重开 QQ 音乐，进入金币签到页一次');
+        notifyTask('QQ音乐 · ' + VERSION,'没有本机登录状态','启用本插件后重开 QQ 音乐，进入金币签到页一次');
         return;
     }
     started = Date.now(); day = businessDay();
@@ -795,6 +808,6 @@ if (typeof $request !== 'undefined' && $request && $request.url) {
 } else {
     run().catch(e => {
         qlog('异常',errText(e));
-        notify('QQ音乐 · ' + VERSION, '本轮中止', errText(e));
+        notifyTask('QQ音乐 · ' + VERSION, '本轮中止', errText(e));
     }).finally(() => $done());
 }

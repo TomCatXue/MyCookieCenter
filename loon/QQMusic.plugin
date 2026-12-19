@@ -1,5 +1,5 @@
 #!name = QQ音乐
-#!desc = 自动签到、金币任务领奖与抽奖；抓取登录状态后弹窗提示并支持自动续期，定时表达式可自定义。
+#!desc = 自动签到、金币任务领奖与抽奖；抓取登录状态后弹窗提示并支持自动续期，定时任务默认静默。
 #!openUrl = https://apps.apple.com/cn/app/id414603431
 #!author = TG@ZenMoFiShi
 #!homepage = https://github.com/TomCatXue/MyCookieCenter
@@ -9,18 +9,19 @@
 #!type = normal
 #!system = iOS,iPadOS
 #!loon_version = 3.5.1(983)
-#!version = 2.0.2
-#!date = 2026-12-19 14:28
+#!version = 2.0.3
+#!date = 2026-12-19 16:10
 
 [Argument]
 cronExpression = input,"*/5 * * * *",type=string,tag=定时参数,desc=标准 5 段或 6 段 Cron 表达式，默认每 5 分钟执行一次
+notifyTask = switch,false,type=boolean,tag=任务通知,desc=开启后定时任务完成或异常时推送通知，默认关闭
 
 [MitM]
 hostname = u6.y.qq.com
 
 [Script]
 # 抓取登录状态：打开 QQ 音乐并进入金币签到页，命中 GetSignInSummary 时保存 Cookie 材料
-request if ${url} ~= /^https:\/\/u6\.y\.qq\.com\/cgi-bin\/musics\.fcg\?(?:[^&]*&)*_webcgikey=GetSignInSummary(?:_[A-Za-z0-9_]+)?(?:&|$)/ then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=b4bc394d") with tag="QQ音乐 登录状态", timeout=10, requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"
+request if ${url} ~= /^https:\/\/u6\.y\.qq\.com\/cgi-bin\/musics\.fcg\?(?:[^&]*&)*_webcgikey=GetSignInSummary(?:_[A-Za-z0-9_]+)?(?:&|$)/ then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=45174c33") with tag="QQ音乐 登录状态", timeout=10, requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"
 
 # 定时任务：默认每 5 分钟执行，可在插件参数里修改 Cron 表达式
-cron ${cronExpression} then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=b4bc394d") with timeout=90, tag="QQ音乐 定时任务", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"
+cron ${cronExpression} then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=45174c33", {${notifyTask}}) with timeout=90, tag="QQ音乐 定时任务", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"

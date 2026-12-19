@@ -29,7 +29,7 @@
 | 插件 | 功能 | 独立业务开关 |
 | :--- | :--- | :--- |
 | [**DaiDaiPanel.plugin**](./DaiDaiPanel.plugin) (v1.1.0) | **呆呆面板**：微信读书 / 移动云盘 / 扫描全能王 / 中国电信凭据捕获并自动同步 | `weread` `yundisk` `camscanner` `telecom` |
-| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.2) | **QQ音乐**：自动签到、金币任务领奖与抽奖，抓取登录状态弹窗提示并自动续期；定时表达式可自定义 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数 |
+| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.3) | **QQ音乐**：自动签到、金币任务领奖与抽奖，抓取登录状态弹窗提示并自动续期；定时任务默认静默 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数；`notifyTask` 任务通知开关 |
 | [**TencentVideoCheckin.plugin**](./TencentVideoCheckin.plugin) (v1.5.0) | **抓取与每日任务**：App 内进会员中心直接抓 Cookie（免小程序/浏览器），自动续期后每日签到领 V力值，并自动抽奖与领券（推送 CDKey）；金币中心自动跑每日登录+抽奖（大转盘/盲盒/老虎机） | `capture` `checkin` `lottery` `coupon` `goldcoin` 五个独立开关 |
 | [`camscanner.plugin`](./camscanner.plugin) (v1.6.1) | 扫描全能王：抓取 + 每日签到 | `cookie_capture` `sign_in` |
 
