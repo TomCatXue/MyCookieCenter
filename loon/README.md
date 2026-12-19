@@ -9,7 +9,7 @@
 | [**BilibiliFix.plugin**](./BilibiliFix.plugin) (v2.8.7) | **哔哩哔哩 𝕏 (白B专用)**：空降助手、分区修复、扫码登录、画质解锁 | 内置总开关 |
 | [`PixivEnhanced.plugin`](./PixivEnhanced.plugin) (v4.5.12) | Pixiv：全页面汉化、AI 漫画翻译、设置中心 | 内置总开关 |
 | [`QzoneAdBlock.plugin`](./QzoneAdBlock.plugin) (v1.1.0) | QQ空间：广告与营销内容屏蔽 | 规则型，无需开关 |
-| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.1) | **QQ音乐**：自动签到、金币任务领奖与抽奖，定时表达式可自定义 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数 |
+| [**QQMusic.plugin**](./QQMusic.plugin) (v2.0.2) | **QQ音乐**：自动签到、金币任务领奖与抽奖，抓取登录状态弹窗提示并自动续期；定时表达式可自定义 (TG@ZenMoFiShi 原作) | `cronExpression` 定时参数 |
 | [`GitHubPushTime.plugin`](./GitHubPushTime.plugin) (v1.2.0) | GitHub：星标列表显示最近推送时间 | 内置总开关 |
 | [`LoonMonitor.plugin`](./LoonMonitor.plugin) (v1.5.0) | 为 iOS 桌面小组件提供运行状态与流量数据 | 内置总开关 |
 | [`camscanner.plugin`](./camscanner.plugin) (v1.6.1) | 扫描全能王：抓取 + 每日签到 | `cookie_capture` `sign_in` |

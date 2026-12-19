@@ -3,11 +3,11 @@
 @Name：QQ音乐 签到与金币领奖（Loon 适配版）
 @Author：TG@ZenMoFiShi
 @Upstream：https://github.com/ZenmoFeiShi/Qx/blob/main/qqmusic.js
-@Version：2.0.1
+@Version：2.0.2
 @使用：进入 QQ 音乐金币签到页更新本机登录状态。任务需在客户端完成，只领取已可领的奖励。每轮启动和每次签到、领奖、抽奖前等待 2 秒。
-@说明：基于原作者 2.0.1 业务逻辑适配 Loon / Surge / Quantumult X / Stash 运行层，保留原存储键与接口行为。
+@说明：基于原作者 2.0.1 业务逻辑适配 Loon / Surge / Quantumult X / Stash 运行层；2.0.2 新增抓取登录状态成功弹窗，并在汇总中展示自动续期结果。
 */
-const VERSION = '2.0.1';
+const VERSION = '2.0.2';
 const SCRIPT_VERSION = VERSION;
 const INTERVAL = 2000;
 const WINDOW_MS = 50000;
@@ -235,10 +235,20 @@ async function capture() {
             updated_at: Date.now()
         };
         for (const field of ['last_daily','last_refresh_day','lottery_daily','lottery_sign']) if (old[field]) data[field] = old[field];
+        const firstCapture = !old.authst;
         const changed = old.authst !== data.authst || old.refresh_key !== data.refresh_key;
         if (write(QK, data) === false) throw problem('登录状态保存失败');
         qlog("凭证", changed ? "登录材料已更新" : "登录材料已校验");
         qlog("凭证", data.refresh_key ? "自动续期材料完整" : "缺少 refresh_key");
+        if (changed) {
+            notify(
+                'QQ音乐 · ' + VERSION,
+                firstCapture ? '登录状态已获取' : '登录状态已更新',
+                data.refresh_key
+                    ? '账号已保存，自动续期材料完整'
+                    : '账号已保存，但缺少 refresh_key，暂不能自动续期'
+            );
+        }
     }
 }
 
@@ -669,7 +679,10 @@ async function run() {
             try {
                 const renew = await refreshKey(data);
                 if (!renew.ok) stats.daily.push('续期未完成，使用当前登录状态查询');
-                else storeDay(data,'last_refresh_day');
+                else {
+                    storeDay(data,'last_refresh_day');
+                    stats.daily.push('登录已自动续期' + (renew.days > 0 ? '（约 ' + renew.days + ' 天）' : ''));
+                }
             } catch (e) { problemAt(stats,'续期',e); }
         }
         if (stats.first) {

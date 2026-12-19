@@ -1,6 +1,6 @@
 # QQ音乐 · 签到与金币领奖
 
-基于原作者 **TG@ZenMoFiShi** 的 [`ZenmoFeiShi/Qx/qqmusic.js`](https://github.com/ZenmoFeiShi/Qx/blob/main/qqmusic.js)（`2.0.1`）制作 Loon 插件。签到、续期、金币任务领奖、抽奖、签名与通知内容均保留上游业务逻辑，仅适配 Loon 运行层并保留 Quantumult X / Surge / Stash 兼容。
+基于原作者 **TG@ZenMoFiShi** 的 [`ZenmoFeiShi/Qx/qqmusic.js`](https://github.com/ZenmoFeiShi/Qx/blob/main/qqmusic.js)（上游 `2.0.1`）制作 Loon 插件。签到、续期、金币任务领奖、抽奖与签名保留上游业务逻辑，适配 Loon 运行层并保留 Quantumult X / Surge / Stash 兼容；当前本地适配版为 `2.0.2`，新增抓取登录状态成功弹窗与续期结果展示。
 
 ## 文件
 
@@ -14,10 +14,17 @@
 
 1. 在 Loon 中导入插件：
    `https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/QQMusic.plugin`
-2. 打开 QQ 音乐，进入「金币签到」页面一次，触发 `GetSignInSummary` 请求并更新本机登录状态。
+2. 打开 QQ 音乐，进入「金币签到」页面一次，触发 `GetSignInSummary` 请求并更新本机登录状态；首次抓取或登录材料变化时会弹窗提示。
 3. 插件默认每 5 分钟执行一次。需要调整频率时，在 Loon 插件参数中修改 **定时参数**。
 
 > 听歌、收藏、看视频等任务仍需在客户端完成；脚本只领取客户端已达标、可领取的奖励。
+
+## 登录状态与自动续期
+
+- 抓取成功时，仅在首次保存或 `authst` / `refresh_key` 发生变化时弹窗，避免同一登录状态被重复请求时刷屏。
+- 抓取到 `refresh_key` 时，脚本会在每天首次运行时调用 `music.login.LoginServer/Login` 自动续期 `musickey`，成功后回写新的 `authst` 与 `refresh_key`，并在汇总通知中显示“登录已自动续期”。
+- 如果抓取结果缺少 `refresh_key`，弹窗会明确提示“暂不能自动续期”；此时需要重新进入金币签到页抓取完整登录材料。
+- 自动续期依赖服务端签发的 `refresh_key` 仍然有效；若其过期或被服务端拒绝，脚本会提示“续期未完成，使用当前登录状态查询”，此时重新抓取即可。
 
 ## 定时参数
 
@@ -34,7 +41,7 @@
 - 存储：`$prefs` → Loon `$persistentStore`，保留原存储键 `qqmusic_qx_*`。
 - 通知：`$notify` → Loon `$notification.post`。
 - 运行锁释放：Loon 无 `removeValueForKey`，改为写入空值。
-- 业务接口、签名算法、任务筛选、奖励核对与通知文案未改动。
+- 业务接口、签名算法、任务筛选与奖励核对未改动；新增抓取登录状态弹窗，并在汇总中展示续期结果。
 
 ## 来源与验证
 
