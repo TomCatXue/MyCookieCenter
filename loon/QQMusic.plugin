@@ -10,7 +10,7 @@
 #!system = iOS,iPadOS
 #!loon_version = 3.5.1(983)
 #!version = 2.0.1
-#!date = 2026-12-19 14:18
+#!date = 2026-12-19 14:19
 
 [Argument]
 cronExpression = input,"*/5 * * * *",type=string,tag=定时参数,desc=标准 5 段或 6 段 Cron 表达式，默认每 5 分钟执行一次
