@@ -1,0 +1,26 @@
+#!name = QQ音乐
+#!desc = 自动签到、金币任务领奖与抽奖；进入金币签到页更新登录状态，定时表达式可自定义。
+#!openUrl = https://apps.apple.com/cn/app/id414603431
+#!author = TG@ZenMoFiShi
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg
+#!tag = QQ音乐,签到,金币,领奖,抽奖
+#!source = 94f45a0384176c6b0f29dc71a90cd9e1bd79fee2eb3589976b8ed5900c6980df, 835f2547b94de8e5d68b9f7a73ef1347857868de410decf30579b0de4b0bcc96
+#!type = normal
+#!system = iOS,iPadOS
+#!loon_version = 3.5.1(983)
+#!version = 2.0.1
+#!date = 2026-12-19 14:18
+
+[Argument]
+cronExpression = input,"*/5 * * * *",type=string,tag=定时参数,desc=标准 5 段或 6 段 Cron 表达式，默认每 5 分钟执行一次
+
+[MitM]
+hostname = u6.y.qq.com
+
+[Script]
+# 抓取登录状态：打开 QQ 音乐并进入金币签到页，命中 GetSignInSummary 时保存 Cookie 材料
+request if ${url} ~= /^https:\/\/u6\.y\.qq\.com\/cgi-bin\/musics\.fcg\?(?:[^&]*&)*_webcgikey=GetSignInSummary(?:_[A-Za-z0-9_]+)?(?:&|$)/ then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=cdca6461") with tag="QQ音乐 登录状态", timeout=10, requires_body=true, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"
+
+# 定时任务：默认每 5 分钟执行，可在插件参数里修改 Cron 表达式
+cron ${cronExpression} then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/qqmusic/qqmusic.js?v=cdca6461") with timeout=90, tag="QQ音乐 定时任务", img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/qqmusic.jpg"

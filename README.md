@@ -24,6 +24,7 @@ Loon 负责无感捕获与即时同步，呆呆面板 / 青龙面板负责脱机
 | <img src="https://raw.githubusercontent.com/fmz200/wool_scripts/main/icons/apps/xianyu.png" height="16" /> | **闲鱼** | 首页频道/信息流/个人页/开屏净化 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/XianYu.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/xianyu/"><strong>说明</strong></a></nobr> |
 | <img src="icons/weread.png" height="16" /> | **微信读书** | 去广告、去更新弹窗、解除试听限制 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/WeReadEnhance.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/wxread_enhance/"><strong>说明</strong></a></nobr> |
 | <img src="icons/qq.png" height="16" /> | **QQ空间** | 屏蔽空间广告与营销内容 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/QzoneAdBlock.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
+| <img src="icons/qqmusic.jpg" height="16" /> | **QQ音乐** | 自动签到 · 金币任务领奖与抽奖 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/QQMusic.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/qqmusic/"><strong>说明</strong></a></nobr> |
 | <img src="https://github.githubassets.com/favicons/favicon.png" height="16" /> | **GitHub** | 星标列表显示最近推送时间 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/GitHubPushTime.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/github/"><strong>说明</strong></a></nobr> |
 | <img src="icons/pixiv.png" height="16" /> | **Pixiv** | 日文汉化 · AI 漫翻 · 设置中心 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/PixivEnhanced.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/pixiv/"><strong>说明</strong></a></nobr> |
 | <img src="icons/bilibili_white.png" height="16" /> | **哔哩哔哩 𝕏** | [白B专用] 空降 · 分区 · 扫码 · 画质解锁 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/BilibiliFix.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./scripts/tools/bilibili/"><strong>说明</strong></a></nobr> |
@@ -95,7 +96,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 | BilibiliFix | [kokoryh/Sparkle](https://github.com/kokoryh/Sparkle) | 空降助手 / ProtoBuf 净化脚本 |
 | TestFlightRelay | [ScriptingApp/Community-Scripts](https://github.com/ScriptingApp/Community-Scripts) | TestFlight 中转原版脚本（运行时跟随） |
 
-其余插件的脚本与图标均在本仓库内，不依赖外部。
+其余插件的脚本与图标均在本仓库内，不依赖外部；其中 **QQ音乐** 的业务脚本改编自 [ZenmoFeiShi/Qx](https://github.com/ZenmoFeiShi/Qx)（作者：TG@ZenMoFiShi），仅做 Loon 运行层适配。
 
 ## License
 
