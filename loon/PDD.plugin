@@ -7,7 +7,7 @@
 #!source = 35625c979c4221672b6065a0db5b0095001aee88f13eeaedf9f41f3a8523b7eb, 2c6c76344dec1cdf5af9e768c7bb7f71476a6f5dca3c81520f68bd8ff8f50abb
 #!type = normal
 #!version = 1.0.0
-#!date = 2026-12-19 17:37
+#!date = 2026-12-19 17:38
 
 [MitM]
 hostname = m.pinduoduo.net, api.pinduoduo.com, mobile.yangkeduo.com
