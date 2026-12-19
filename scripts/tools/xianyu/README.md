@@ -24,7 +24,7 @@
 | `CleanHomeFeed` | `true` | 清理首页信息流运营位与悬浮胶囊：过滤推广卡、`widgetReturnDO` / `bannerReturnDO`、`user.strategy.(list\|get\|report)`、`widget.refresh.get` 与 `awesome.get` / `whale.modulet` 横幅（保留金刚位等功能区与普通商品卡） |
 | `CleanPersonalPage` | `true` | 清理个人页（`mtop.idle.(user\|seller).page.my.adapter`）中其余商店邀请、活动卡片与 `ability` 营销工具入口（闲鱼游戏、闲鱼币等底部模块已升级为常驻直接删除），保留核心交易与常用工具 |
 | `CleanSearchPromos` | `true` | 清理搜索栏底纹热词与激活词（`search.shade`、`ai.search.shade`、`detailpage.search.shade`、`trend.search.shade`、`safari.shade.get`、`item.search.activate`），以及搜索结果中的分类选择卡、SPU 行情卡、活动/红包/NPS 卡、`topList` 与 `resultPrefixBar` |
-| `CleanExtraPromos` | `true` | 清理关注页（`myattention`、`follow.often.visit`、`follow.*feed.list`）、同城页（`local.home*`、`flow.plat.section`、`near.by.corner.info`、`nextnearby`）、详情/半屏页推荐卡及消息流中的推广会话（`sessionType=25`） |
+| `CleanExtraPromos` | `true` | 清理关注页（`myattention`、`follow.often.visit`、`follow.*feed.list`）、同城页（`local.home*`、`flow.plat.section`、`near.by.corner.info`、`nextnearby`）、详情/个人页底部推荐流（`item.recommend.list`、`item.buy.(feeds\|tab)` 整块清空 `data`/回空 `{}` 避免残留「猜你喜欢」标题）及消息流中的推广会话（`sessionType=25`） |
 
 ## 安装方式
 

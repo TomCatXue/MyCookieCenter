@@ -2,8 +2,8 @@
  * 闲鱼 · 全量净化脚本
  *
  * @Author: 奶思, TomCatXue
- * @Version: 2026-12-19.r2
- * @Updated: 2026-12-19 15:25
+ * @Version: 2026-12-19.r3
+ * @Updated: 2026-12-19 15:35
  *
  * 适配版本：闲鱼 7.26.10 (54575404) / 7.29.50 (60796085)
  * 说明：
@@ -32,7 +32,7 @@
 (function () {
   "use strict";
 
-  const SCRIPT_VERSION = "2026-12-19.r2";
+  const SCRIPT_VERSION = "2026-12-19.r3";
   const DEFAULTS = {
     HideHomeTabs: true,
     CleanHomeFeed: true,
@@ -489,7 +489,10 @@
       )
     ) {
       if (cleanExtra) {
-        didChange = clearArrays(data, ["cardList", "sections", "feeds", "items", "list"]) || didChange;
+        if (Object.prototype.hasOwnProperty.call(object, "data")) {
+          delete object.data;
+          return true;
+        }
       } else {
         ["cardList", "sections", "feeds", "items", "list"].forEach((key) => {
           didChange = filterArray(data, key, (item) => !isHardAdSection(item)) || didChange;
@@ -498,16 +501,15 @@
     }
 
     if (
-      /\/mtop\.taobao\.idle\.(?:playboy\.recommend|item\.buy\.feeds)(?:\/|\?|$)/i.test(target)
+      /\/mtop\.taobao\.idle\.(?:playboy\.recommend|item\.buy\.(?:feeds|tab))(?:\/|\?|$)/i.test(target)
     ) {
       if (cleanExtra) {
-        didChange = clearArrays(data, ["recommends", "items", "sections", "cardList", "feeds", "list", "resultList"]) || didChange;
-        if (data.next !== undefined && data.next !== false) {
-          data.next = false;
-          didChange = true;
-        }
+        Object.keys(object).forEach((key) => {
+          delete object[key];
+        });
+        return true;
       } else {
-        ["recommends", "items", "sections", "cardList", "feeds", "list", "resultList"].forEach((key) => {
+        ["recommends", "items", "sections", "cardList", "feeds", "list", "resultList", "tabs"].forEach((key) => {
           didChange = filterArray(data, key, (item) => !isHardAdSection(item)) || didChange;
         });
       }
