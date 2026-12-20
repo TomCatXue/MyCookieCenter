@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | [**ChinaMobile.plugin**](./ChinaMobile.plugin) (v1.0.21) | **中国移动**：净化开屏、首页轮播、专区横幅、和包钱包营销浮层与「我的」弹窗 | HideCarousel 轮播总控及全功能细分开关 |
 | [**XianYu.plugin**](./XianYu.plugin) (v1.1.3) | **闲鱼**：去广告与页面净化，直删激励短剧广告，支持 5 项页面精简开关 | `HideHomeTabs` `CleanHomeFeed` `CleanPersonalPage` `CleanSearchPromos` `CleanExtraPromos` |
-| [**Meituan.plugin**](./Meituan.plugin) (v1.1.1) | **美团**：去开屏、底栏视频/小团、搜索热词、购物车推荐、我的页营销、单车福利广告与酒旅推广，前置秒回与实验性 Shark 降载提速 (nono 原作) | `CleanBikeAds` `CleanTravelExtras` `DisableSharkConfig` |
+| [**Meituan.plugin**](./Meituan.plugin) (v1.2.0) | **美团**：去开屏、底栏视频/小团、搜索热词、购物车推荐、我的页营销与单车福利广告；完全放行酒旅（零 JS 纯原生规则）并保留外卖/单车/MSC Shark 降载 (nono 原作) | `CleanBikeAds` `DisableSharkConfig` |
 | [`WeReadEnhance.plugin`](./WeReadEnhance.plugin) (v4.2.1) | 微信读书：去广告、去更新弹窗、解除试听限制 | 内置总开关 |
 | [**BilibiliFix.plugin**](./BilibiliFix.plugin) (v2.8.7) | **哔哩哔哩 𝕏 (白B专用)**：空降助手、分区修复、扫码登录、画质解锁 | 内置总开关 |
 | [`PixivEnhanced.plugin`](./PixivEnhanced.plugin) (v4.5.12) | Pixiv：全页面汉化、AI 漫画翻译、设置中心 | 内置总开关 |
