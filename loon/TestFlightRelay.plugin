@@ -1,19 +1,19 @@
 #!name = TestFlight Relay
-#!desc = TestFlight 多账号中转：运行时跟随 ScriptingApp 原版脚本并自动修补 Loon 兼容层；账号索引合并与详情缓存。
+#!desc = TestFlight 多账号中转：请求直跟 ScriptingApp 原版，定时保活经加载器实时跟随上游并修补 Loon 兼容。
+#!author = ScriptingApp (原作) · TomCatXue (Loon 适配)
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
 #!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/testflight_app.jpg
 #!system = iOS,iPadOS
 #!source = a50fa61219cab13730fc6243b0b143d8dd91cc25496000c208133c90b4cb457b, 5bf88999452f71385706c94bd8bdb7723c32fd7a8461cfe83026cda1ad75cb86
 #!type = normal
-#!version = 1.0.0
-#!date = 2026-11-21 14:40
+#!version = 1.0.1
+#!date = 2026-12-20 10:11
 #!loon_version = 3.5.1(983)
 #!tag = TestFlight
 
 [Script]
-# 请求中转：TestFlight 访问 http://tf-relay.test:8799/... 时由脚本本地应答。
-# 本脚本是上游跟随加载器：运行时读取 ScriptingApp 原版 TestFlight-Relay.js，仅打 Loon 兼容补丁。
-# 超时按 Loon 插件语法使用秒；对应本地脚本 UI 的 30000ms。
-request if ${url} ~= /^http:\/\/tf-relay\.test(?::8799)?\//i then script("https://raw.githubusercontent.com/ScriptingApp/Community-Scripts/refs/heads/main/module/scripts/TestFlight-Relay.js") with tag="TestFlight-Relay", timeout=30, requires_body=true, binary_body_mode=false, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/testflight_app.jpg"
+# 请求中转：TestFlight 访问 http://tf-relay.test:8799/... 时直接执行 ScriptingApp 原版脚本；超时 60s 对齐上游 TestFlight-Relay.sgmodule。
+request if ${url} ~= /^http:\/\/tf-relay\.test(?::8799)?\//i then script("https://raw.githubusercontent.com/ScriptingApp/Community-Scripts/refs/heads/main/module/scripts/TestFlight-Relay.js") with tag="TestFlight-Relay", timeout=60, requires_body=true, binary_body_mode=false, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/testflight_app.jpg"
 
-# 每 5 分钟续期一次账号会话；不需要多账号保活时可在插件内单独关闭此项。
-cron "0 */5 * * *" then script("https://raw.githubusercontent.com/ScriptingApp/Community-Scripts/refs/heads/main/module/scripts/TestFlight-Relay.js") with tag="TestFlight-Relay-Refresh", timeout=300, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/testflight_app.jpg"
+# 每天 00、05、10、15、20 点续期一次账号会话（0 */5 * * *，对齐上游）；经加载器从上游 URL 实时拉取并修补 clearTimeout 与无参 $done()；不需要后台保活时可在插件内单独关闭此项。
+cron "0 */5 * * *" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/testflight-relay/TestFlight-Relay.js?v=ad4a24f1") with tag="TestFlight-Relay-Refresh", timeout=300, img_url="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/testflight_app.jpg"

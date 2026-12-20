@@ -1,19 +1,63 @@
 /**
  * TestFlight Relay · Loon 上游跟随加载器
  * 每次运行读取 ScriptingApp/Community-Scripts 的原版 TestFlight-Relay.js，
- * 仅修补 Loon 不兼容的 2 处后执行；作者更新上游后自动生效。
- * 更新：2026-11-11 01:30
+ * 修补 Loon 不兼容处（this.$request / $task / clearTimeout / 无参 $done）后执行；
+ * 作者更新上游后自动生效。
+ * 更新：2026-12-20 10:12
  */
 
-const SCRIPT_VERSION = "2026-11-11.r2";
+const SCRIPT_VERSION = "2026-12-20.r1";
 const UPSTREAM_URL =
   "https://raw.githubusercontent.com/ScriptingApp/Community-Scripts/refs/heads/main/module/scripts/TestFlight-Relay.js";
 const CACHE_KEY = "tf.relay.loon.upstream.v1";
 const CACHE_TTL = 60 * 60 * 1000;
 const FETCH_TIMEOUT = 12000;
+const CRON_GUARD_MS = 60000;
 const REQUEST_FLAG = "__tfHasRequest";
+const CLEAR_TIMEOUT_FN = "__tfClearTimeout";
 
 const log = message => console.log("[TF-Relay loader] " + message);
+
+const safeClearTimeout = timer => {
+  if (timer == null || typeof globalThis.clearTimeout !== "function") return;
+  try {
+    globalThis.clearTimeout(timer);
+  } catch {}
+};
+
+const installLoonShims = () => {
+  try {
+    globalThis[CLEAR_TIMEOUT_FN] = safeClearTimeout;
+  } catch {}
+  if (typeof globalThis.clearTimeout !== "function") {
+    try {
+      globalThis.clearTimeout = () => {};
+    } catch {}
+  }
+  if (typeof Promise.withResolvers !== "function") {
+    try {
+      Promise.withResolvers = () => {
+        let resolve;
+        let reject;
+        const promise = new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        return { promise, resolve, reject };
+      };
+    } catch {}
+  }
+};
+
+const invokeDone = (doneFn, isRequest, result) => {
+  if (typeof doneFn !== "function") return;
+  // Loon Cron/普通脚本要求无参 $done()；显式传入 undefined 可能无法正常释放脚本
+  if (!isRequest && result === undefined) {
+    doneFn();
+    return;
+  }
+  doneFn(result);
+};
 
 const storage = {
   read: key =>
@@ -81,7 +125,7 @@ const fetchUpstream = () =>
         (error, response, body) => {
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
+          safeClearTimeout(timer);
           if (error) return reject(new Error("upstream request failed"));
           const status = response?.status ?? response?.statusCode;
           if (
@@ -95,7 +139,7 @@ const fetchUpstream = () =>
       );
     } catch (error) {
       settled = true;
-      clearTimeout(timer);
+      safeClearTimeout(timer);
       reject(error);
     }
   });
@@ -113,6 +157,10 @@ const patchUpstream = source => {
     /if\s*\(\s*!globalThis\.\$task\s*\)\s*return request;/g,
     "if (!globalThis.$task && !globalThis.$httpClient) return request;"
   );
+  patched = patched.replace(
+    /(^|[^\w$.'"])clearTimeout\s*\(/g,
+    "$1" + CLEAR_TIMEOUT_FN + "("
+  );
   return patched;
 };
 
@@ -128,13 +176,25 @@ const errorResponse = message => ({
 });
 
 const evaluate = (source, isRequest) => {
+  installLoonShims();
   let finished = false;
-  const finish = globalThis.$done?.bind(globalThis);
+  const finish =
+    typeof globalThis.$done === "function"
+      ? globalThis.$done.bind(globalThis)
+      : null;
+  const guardTimer = !isRequest
+    ? setTimeout(() => {
+        if (finished) return;
+        log("cron watchdog timeout (" + CRON_GUARD_MS + "ms)");
+        wrapped();
+      }, CRON_GUARD_MS)
+    : null;
   const wrapped = result => {
     if (finished) return;
     finished = true;
+    safeClearTimeout(guardTimer);
     try {
-      finish?.(result);
+      invokeDone(finish, isRequest, result);
     } catch {
       log("done callback failed");
     }
@@ -148,8 +208,13 @@ const evaluate = (source, isRequest) => {
     log("eval failed: " + (error?.message || error));
     if (finished) return;
     finished = true;
+    safeClearTimeout(guardTimer);
     try {
-      finish?.(isRequest ? errorResponse("上游脚本执行失败，请稍后重试") : undefined);
+      invokeDone(
+        finish,
+        isRequest,
+        isRequest ? { response: errorResponse("上游脚本执行失败，请稍后重试") } : undefined
+      );
     } catch {}
   }
 };
@@ -171,7 +236,8 @@ const main = async () => {
       source = patchUpstream(upstream);
       if (
         source.includes("this.$request") ||
-        /if\s*\(\s*!globalThis\.\$task\s*\)\s*return request;/.test(source)
+        /if\s*\(\s*!globalThis\.\$task\s*\)\s*return request;/.test(source) ||
+        /(^|[^\w$.'"])clearTimeout\s*\(/.test(source)
       )
         log("warning: upstream patch pattern changed");
       changed = !cache || cache.source !== source;
@@ -194,10 +260,13 @@ const main = async () => {
 main().catch(error => {
   log("fatal: " + (error?.message || error));
   try {
-    if (typeof $request !== "undefined" && $request)
-      $done({
-        response: errorResponse("TestFlight 中转脚本暂不可用，请稍后重试"),
-      });
-    else $done();
+    const isRequest = typeof $request !== "undefined" && !!$request;
+    invokeDone(
+      globalThis.$done,
+      isRequest,
+      isRequest
+        ? { response: errorResponse("TestFlight 中转脚本暂不可用，请稍后重试") }
+        : undefined
+    );
   } catch {}
 });

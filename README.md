@@ -41,7 +41,7 @@ Loon 负责无感捕获与即时同步，呆呆面板 / 青龙面板负责脱机
 | <img src="icons/apple_color.png" height="16" /> | **APNs 推送分流** | APNs 推送分流，改善后台收信 | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/APNsProxy.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 | <img src="icons/dev_loopback.png" height="16" /> | **本机开发服务回环** | 让 `10.7.0.1/32` 进入 TUN 并 reflect 回环 (bb 原作) | <nobr><a href="https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/DevLoopback.plugin"><strong>安装</strong></a>&nbsp;/&nbsp;<a href="./loon/README.md"><strong>说明</strong></a></nobr> |
 
-- **TestFlight 中转**：请求本地应答 `http://tf-relay.test`，多账号索引合并与详情缓存，每 5 分钟自动续期会话；多账号中转可能违反 Apple 服务条款，账号风险由使用者自行承担。
+- **TestFlight 中转**：请求本地应答 `http://tf-relay.test`（直连上游），多账号索引合并与详情缓存，每 5 小时（00/05/10/15/20 点）经加载器跟随上游自动续期会话；多账号中转可能违反 Apple 服务条款，账号风险由使用者自行承担。
 - **本机开发服务回环**：bb 原作，要求 Loon `>= 3.5.3 (1007)`；上游 `ios151/Rewrite` 已下架，当前留存版已与公开快照交叉核对。
 
 ## Loon 插件 · 签到与自动任务
