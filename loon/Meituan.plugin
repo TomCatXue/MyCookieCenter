@@ -1,0 +1,97 @@
+#!name = 美团
+#!desc = 净化开屏、底栏视频与小团、搜索热词、购物车推荐、我的页营销与酒旅推广，前置响应秒回提升流畅度。
+#!author = nono, TomCatXue
+#!homepage = https://github.com/TomCatXue/MyCookieCenter
+#!icon = https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/icons/meituan.png
+#!source = 49ae78142a1c7dcfb37bd0e18b6094e2c7dee2e605b7aaeb0ee2314cfbbf4544, 7757150d3f2ab872cca4693d42e38b691e738a398a474ec30bbf171b641dae48
+#!system = iOS,iPadOS
+#!loon_version = 3.5.1(998)
+#!type = normal
+#!version = 1.0.0
+#!date = 2026-12-20 13:02
+#!tag = 去广告, 美团
+
+# 基于 nono（Xiang-0925/Loon-Plugins）精简稳定版优化：
+# 1. 全部拦截策略改为 REJECT-NO-DROP，防止高频命中降级为 REJECT-DROP 静默丢包，减少 Shark / HTTPDNS 回退等待。
+# 2. 前置精确 DOMAIN,mquic-mt.meituan.com，并仅针对 PROTOCOL,QUIC 拦截 w-quic / s3plus-quic，不误伤同域名 HTTPS CDN。
+# 3. startupPicture / shoppingCartEntry / gwc_feed1_2265 / personalcenter_2154 / defaultword 及酒旅 3 个空接口改为 response.body.mock("json", ..., 200) 前置秒回。
+# 4. 原 meituan-travel-trim.js 替换为内置原生 response.json.jq；meituan.js 仅处理 POST 请求体前置过滤；精简冗余 [MitM] 域名。
+# 注：d.meituan.net（WAL 队列 fe_perf 上报）及第三方公共 HTTPDNS（aliyuncs/baidubce）见 scripts/tools/meituan/README.md，不在此默认拦截。
+
+[Rule]
+DOMAIN,shark-mt.meituan.com,REJECT-NO-DROP
+DOMAIN,shark-default.meituan.com,REJECT-NO-DROP
+DOMAIN,shark-dp.meituan.com,REJECT-NO-DROP
+DOMAIN,shark-ps.meituan.com,REJECT-NO-DROP
+DOMAIN,shark-wm.sankuai.com,REJECT-NO-DROP
+DOMAIN,shark.dianping.com,REJECT-NO-DROP
+DOMAIN,mquic-mt.meituan.com,REJECT-NO-DROP
+DOMAIN,mads.meituan.com,REJECT-NO-DROP
+DOMAIN,httpdnsmultiapi.meituan.com,REJECT-NO-DROP
+DOMAIN,httpdnsmultiapivip.meituan.com,REJECT-NO-DROP
+DOMAIN,httpdns.meituan.com,REJECT-NO-DROP
+DOMAIN,httpdnsvip.meituan.com,REJECT-NO-DROP
+DOMAIN,dnspod.meituan.httpdns.qcloud.com,REJECT-NO-DROP
+DOMAIN,dnspod.meituan.httpdns.start.qcloud.com,REJECT-NO-DROP
+# Loon 3.5.3 (1008)+ 可将下面一行替换为 DOMAIN-WILDCARD,mquic-*.meituan.com,REJECT-NO-DROP
+DOMAIN-KEYWORD,mquic-,REJECT-NO-DROP
+AND,((DOMAIN,w-quic.meituan.net),(PROTOCOL,QUIC)),REJECT-NO-DROP
+AND,((DOMAIN,s3plus-quic.meituan.net),(PROTOCOL,QUIC)),REJECT-NO-DROP
+IP-CIDR,202.90.108.13/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.110.46/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.108.69/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.110.45/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.108.68/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.110.48/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.108.67/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.110.36/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.108.54/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,202.90.108.55/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,203.76.217.51/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,203.76.217.53/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,203.76.217.241/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,203.76.217.243/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.202.146.30/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.202.146.49/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,101.50.8.64/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.63.160.64/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.63.160.69/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.37.155.77/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.37.155.60/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,111.230.0.200/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,139.9.47.231/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,121.37.4.167/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,119.29.126.219/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,106.55.217.56/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,103.37.152.224/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,119.29.48.215/32,REJECT-NO-DROP,no-resolve
+IP-CIDR,42.193.128.160/32,REJECT-NO-DROP,no-resolve
+IP-CIDR6,2405:1480:3000:303b::303b/128,REJECT-NO-DROP,no-resolve
+IP-CIDR6,2405:1480:1000:3::1e/128,REJECT-NO-DROP,no-resolve
+IP-CIDR6,2405:1480:1000:4::15/128,REJECT-NO-DROP,no-resolve
+IP-CIDR6,2402:4e00:40:40::2:373/128,REJECT-NO-DROP,no-resolve
+
+[Rewrite]
+# 前置秒回（不发往上游，自动返回 application/json 与 Content-Length）
+response if ${url} ~= /^https?:\/\/feedguess\.meituan\.com\/lycoris\/scene\/(?:gwc_feed1_2265|personalcenter_2154)(?:\?|$)/i then response.body.mock("json", `{"code":0,"data":[],"bottom":true,"serverInfo":{},"ext":{"forbidByExp":true}}`, 200)
+response if ${url} ~= /^https?:\/\/mop\.meituan\.com\/api\/entryModule\/startupPicture/i then response.body.mock("json", `{"status":1,"resourcesMap":{"startupPicArea":[]},"resource":{"startupPicArea":[]},"data":{"resourcesMap":{"startupPicArea":[]},"resource":{"startupPicArea":[]},"moduleExtMap":{"startupPicArea":{"dayShowTime":"1","imgShowInterval":"7200"},"globalFlag":{},"resourceTracking":{}}}}`, 200)
+response if ${url} ~= /^https?:\/\/mop\.meituan\.com\/mop\/entry\/shoppingCartEntry/i then response.body.mock("json", `{"status":1,"jsonResult":"{}","msg":null,"resourcesMap":{"topBannerArea":[]},"moduleExtMap":{"globalFlag":{},"resourceTracking":{}},"data":null}`, 200)
+response if ${url} ~= /^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/defaultword/i then response.body.mock("json", `{"searchIntroduceResponse":{"defaultWordRes":{"defaultWordItems":[],"interval":4000.0,"firstInterval":2000.0},"HotWordInfos":[],"globalId":""}}`, 200)
+response if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/strategic\/adBanner/i then response.body.mock("json", `{"successful":true,"code":"20000","message":"OK","data":{"bizType":"1","subBizType":"1001","adMode":"1","adInfos":[]}}`, 200)
+response if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/api\/altas\/delivery\/queryTrafficDiscountInfo/i then response.body.mock("json", `{"status":0,"message":"成功","data":{"code":401,"message":"结果为空","deliveryBasicInfo":{},"deliveryContentList":[]}}`, 200)
+response if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/strategic\/bottom-bar\/assist/i then response.body.mock("json", `{"successful":true,"code":"20000","message":"OK","data":{}}`, 200)
+
+# 业务接口按需裁剪（全部补全 response.status == 200 守卫）
+response if ${url} ~= /^https?:\/\/apimobile\.meituan\.com\/aggroup\/homepage\/(?:display|moduleRefreshV3)/i && ${response.status} == 200 then response.json.jq(`if (.data.modules?|type)=="array" then .data.modules |= map(select((type!="object") or ((.name as $n | ["indexSimplifiedPromotion","MTSkinChange"] | index($n)) == null))) else . end`)
+response if ${url} ~= /^https?:\/\/assistify\.meituan\.com\/assistant\/getAppClientHornConfig/i && ${response.status} == 200 then response.json.jq(`if (.data?|type)=="string" then (.data as $orig | .data = (try ($orig | fromjson | if (.skills|type)=="object" then .skills={} else . end | tojson) catch $orig)) else . end`)
+response if ${url} ~= /^https?:\/\/apimobile\.meituan\.com\/aggroup\/indexTab/i && ${response.status} == 200 then response.json.jq(`if (.data.resource.tabArea?|type)=="array" and ([.data.resource.tabArea[] | select(type=="object") | .tabName] | (index("homepage")!=null and index("mine")!=null)) then .data.resource.tabArea |= map(select((type!="object") or ((.tabName as $n | ["video","xiaotuan"] | index($n)) == null))) else . end`)
+response if ${url} ~= /^https?:\/\/mt-personalcenter\.meituan\.com\/usercenter\/display/i && ${response.status} == 200 then response.json.jq(`if (.children?|type)=="array" then .children |= map(select((type!="object") or ((.name as $n | ["mine_walletV3","mine_wallet","mine_serviceV3","mine_service","mine_cross_recommend"] | index($n)) == null))) else . end`)
+response if ${url} ~= /^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/hotword\/city\/divide\/hotrecommend\//i && ${response.status} == 200 then response.json.jq(`if (.data?|type)=="object" then .data |= ((if (.segmentsV2|type)=="array" then .segmentsV2 |= map(if (type=="object") and (.hotwordSegments|type)=="array" then (.hotwordSegments |= map(select((type!="object") or ((.pageName as $n | ["EntranceHotwordsV2Hotwords","EntranceHotwordsV2ContentCard"] | index($n)) == null)))) | select(.hotwordSegments|length>0) else . end) else . end) | (if (.aiSearchBubble|type)=="object" and (.aiSearchBubble.bubbleTexts|type)=="array" then .aiSearchBubble.bubbleTexts=[] else . end)) else . end`)
+response if ${url} ~= /^https:\/\/apihotel\.meituan\.com(?::443)?\/naruto\/hotel\/core\/router\/poiinfo\/?(?:\?|$)/i && ${response.status} == 200 then response.json.jq(`if (.results?|type)=="array" then .results |= map(if (try (.data.data|type) catch null)=="object" then .data.data |= ((if (.navigation?|type)=="object" then del(.navigation.liveInfo) else . end) | (if .im.title?=="问一问" then del(.im) else . end)) else . end) else . end`)
+response if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/(?:accommodation|traffic)/i && ${response.status} == 200 then response.json.jq(`if (.moduleDataList?|type)=="array" then .moduleDataList |= map(select((type=="object") and (.moduleId?=="searcher-base" or .moduleId?=="capsule-word"))) else . end`)
+
+[Script]
+request if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/(?:accommodation|traffic)/i && ${request.method} == "POST" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/meituan/meituan.js?v=61b578e1") with tag="美团·酒旅请求净化", timeout=10, requires_body=true
+
+[MitM]
+hostname = apimobile.meituan.com, feedguess.meituan.com, mop.meituan.com, mt-personalcenter.meituan.com, assistify.meituan.com, apihotel.meituan.com
