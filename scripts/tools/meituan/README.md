@@ -1,32 +1,36 @@
 # 美团（去广告精简流畅版）
 
-基于 `nono`（[Xiang-0925/Loon-Plugins](https://github.com/Xiang-0925/Loon-Plugins)）原版精简稳定版重构优化，保持同等去广告范围，重点解决高频 `REJECT` 降级与同步等待上游造成的卡顿。
+基于 `nono`（[Xiang-0925/Loon-Plugins](https://github.com/Xiang-0925/Loon-Plugins)）原版精简稳定版重构优化，并结合美团 iOS `12.71.402` 多轮全量 HAR 抓包持续调优，在保持去广告效果的同时优先压低请求延迟与渲染开销。
 
-- **插件**：[`loon/Meituan.plugin`](../../../loon/Meituan.plugin)
-- **脚本**：[`meituan.js`](./meituan.js)（仅用于酒旅首页 POST 请求体前置判断；原 `meituan-travel-trim.js` 已内联为原生 `response.json.jq`）
+- **插件**：[`loon/Meituan.plugin`](../../../loon/Meituan.plugin)（`v1.1.0`）
+- **脚本**：[`meituan.js`](./meituan.js)（仅用于酒旅/旅游首页 POST 请求体前置判断；响应裁剪全部内联为原生 `response.json.jq`）
 
-## 主要优化
+## 插件开关
 
-1. **防止 `REJECT` 自动降级为 `REJECT-DROP`**：全部拦截策略改为 `REJECT-NO-DROP`，避免短时高频命中后变成静默丢包，减少美团 Shark / HTTPDNS 回退前的干等。
-2. **精确域名与 QUIC 分协议拦截**：
-   - 将 HAR 实测高频出现的 `mquic-mt.meituan.com` 前置为精确 `DOMAIN` 规则，保留 `DOMAIN-KEYWORD,mquic-` 兜底（Loon `3.5.3 (1008)+` 可改用 `DOMAIN-WILDCARD`）。
-   - 新增 `AND,((DOMAIN,w-quic.meituan.net),(PROTOCOL,QUIC)),REJECT-NO-DROP` 与 `s3plus-quic.meituan.net` 的仅 QUIC 拦截，不误伤同域名 HTTPS/TCP CDN。
-   - 新增 `DOMAIN,mads.meituan.com,REJECT-NO-DROP` 屏蔽外卖广告日志上报。
-3. **无业务数据接口前置秒回**：
-   - `startupPicture`（开屏图）、`shoppingCartEntry`（购物车顶栏）、`gwc_feed1_2265` / `personalcenter_2154`（购物车与我的页推荐流）、`defaultword`（搜索默认词）由 `response.json.jq` 改为 `response.body.mock("json", ..., 200)`，结构与美团 iOS `12.71.402` 实测响应一致，在发往上游前直接返回。
-   - 酒旅 `adBanner`、`queryTrafficDiscountInfo`、`bottom-bar/assist` 由返回纯文本的 `reject(200, "...")` 改为 `response.body.mock("json", ..., 200)`，修正 `Content-Type: application/json`。
-4. **移除响应端外部 JS 脚本**：`meituan-travel-trim.js` 改为内置原生 `response.json.jq`，请求端 `meituan.js` 移除 3 条死分支并限定 `POST` 触发；所有 `response.json.jq` 补全 `${response.status} == 200` 守卫与安全可选操作符 `?`。
-5. **精简 `[MitM]`**：移除已在 `[Rule]` 直接拒绝且无重写规则的 `httpdns.meituan.com` 与 `httpdnsmultiapi.meituan.com`，仅保留 6 个必要业务域名。
+| 开关 | 默认 | 说明 |
+| :--- | :---: | :--- |
+| `CleanBikeAds` | 开 | 前置秒回 `bike.meituan.com/api/v3/recommend/home/v3`（清空「回归用户专享福利」卖卡大卡与下方广平/引流广告）与 `ads-hermes/dataflow/ack`；保留扫车核心、禁停区公告、特惠购卡/调研有礼与卡券页「福利领卡」 |
+| `CleanTravelExtras` | 开 | 补齐 `/channel/homepage/travel`（保留 `configs`/`user-located-scene`/`king-kong`），前置秒回问卷/导流/遮罩/`hotelchannel-touch-matrix` REACH 横幅/端智能空包，并清理酒店列表直播插卡与角标 |
+| `DisableSharkConfig` | 开 | 实验性将服务端下发的 `shark_switch`、`enableShark`、`mmpRequestShark`、`disAbleXXShark` 设为关闭（不碰 `h.meituan.com` 的单车开锁 Shark Push），尝试从源头消除冷启动 `~14s` 队头阻塞与稳态 `0.70/1.41s` Shark 回退等待 |
 
-## 审核备注（未默认激进拦截项）
+## 主要优化（v1.0.0 → v1.1.0）
 
-- **`*.d.meituan.net`（`fe_perf` 前端性能日志）**：实测 59 秒内共 118 次上报（约 986 KB），其中 28 次超时（10–59s）。因其请求环境带 `journalMode: "wal"`（本地 SQLite 持久队列），直接用 `TCP RST`/`404` 阻断可能导致 SDK 在 20 个分片域名间反复重试，故未默认开启。
-- **`wmapi-mt.meituan.com` / `aop.meituan.com` 悬浮活动位**：抓包中可见 `aop.meituan.com/api/entry/indexLayer`、`wmapi-mt.meituan.com/mtapi/v6/home/(topbuoy|sidebar|bottom/resources)` 及 `mtapi/dsp/getwindows`，但这两个域名同时承载大量核心外卖数据与布局模板，加入 `[MitM]` 会显著增加 TLS 解密量，故未默认纳入。
-- **第三方公共 HTTPDNS**：美团启动时会一并请求 `resolvers-cn.httpdns.aliyuncs.com`（账号 `185740`）与 `httpdns.baidubce.com`（账号 `123697`）。为避免跨 App 副作用，本插件不写入这两条公共域名；若主配置未屏蔽 HTTPDNS，请自行按需在主配置处理。
+1. **防止 `REJECT` 自动降级为 `REJECT-DROP`**：全部 `[Rule]` 拦截策略改为 `REJECT-NO-DROP`。
+2. **精确域名与分协议 QUIC 拦截**：前置 `DOMAIN,mquic-mt.meituan.com` 与 `DOMAIN,mads.meituan.com`，仅按 `PROTOCOL,QUIC` 拦截 `w-quic.meituan.net` 与 `s3plus-quic.meituan.net`。
+3. **无业务数据接口前置秒回**：开屏 `startupPicture`、购物车顶栏 `shoppingCartEntry`、推荐流 `gwc_feed1_2265`/`personalcenter_2154`、搜索默认词 `defaultword`、酒旅 `adBanner`/`queryTrafficDiscountInfo`/`bottom-bar/assist`/`adverts/details`/`coverLayer`/`diversion`/`dslData(hotelchannel-touch-matrix)`/`alita`/`endIntelligence`，以及单车首页 `recommend/home/v3` 均在请求发往上游前直接返回 JSON。
+4. **移除响应端 JS 脚本**：原 `meituan-travel-trim.js` 已内联为原生 `response.json.jq`；`meituan.js` 支持 `accommodation|traffic|travel` 三路径并按路径区分保留模块。
+5. **实验性关闭服务端 Shark 开关**：全量抓包证明，酒店/机票二次打开仍无法秒开的核心原因是被封锁后的 Shark 客户端等待（冷启动队列最高 `14.63s`，稳态 `42/42` 条 `apihotel` 请求均先等 `0.71–1.51s`）。通过 `DisableSharkConfig` 改写服务端下发开关，可真机 A/B 验证是否消除客户端等待；若无明显改善，关闭该开关并从 `[MitM]` 移除 `portal-portm.meituan.com, wmapi-mt.meituan.com, dd.meituan.com` 即可回到最小解密集。
+
+## 审核备注（刻意不拦项）
+
+- **单车保留项**：不改动 `appLaunchConfig`（保留「特惠购卡」「调研有礼」）、不改动 `bikemarketing/sale/listGoods`（保留卡券页「福利领卡」标签与 SKU）、不改动 `ads-hermes/resourceList`（保留禁停区公告）、不改动 `h.meituan.com` 的 `ebike-can-use-sharkpush`（开锁/头盔锁状态推送）。
+- **防误伤路径**：`api-phx.meituan.com/gis/api/v1/ad/*` 实为城市区划映射而非广告；`apihotel.meituan.com/channel/nano/gateway` 为多路复用网关；`*.d.meituan.net` 带 SQLite WAL 持久队列，粗暴拒绝易引起分片轮询重试。
+- **第三方公共 HTTPDNS**：`resolvers-cn.httpdns.aliyuncs.com` 与 `httpdns.baidubce.com` 不写入本插件，避免跨 App 影响。
 
 ## 真机验证清单
 
-1. 推送本仓库改动至 GitHub `main` 后（或本地同时部署插件与 `meituan.js`），在 Loon 导入并启用 `Meituan.plugin`；
-2. 分别对比 Loon 主配置 `[General]` 中 `domain-reject-mode = DNS`（配合 `dns-reject-mode = LOOPBACKIP`）与 `domain-reject-mode = Request` 下，稳态请求的 `m-shark-traceid` 等待是否缩短；
-3. 逐页检查开屏、首页、底栏（无视频/小团）、购物车（无顶栏与推荐流）、我的页（无钱包/工具栏）、搜索默认词与热词、酒店/机票/火车页（仅留搜索框且推荐大包被前置秒空）；
-4. 若任一前置 `response.body.mock` 接口在新版美团触发重试或 UI 异常，将该行回退为原版 `response.json.jq` 即可；整体异常时关闭插件开关即可恢复直连。
+1. 推送本仓库改动至 `main` 后，在 Loon 更新并重新启用 `Meituan.plugin`；
+2. **验证单车页**：确认「回归用户专享福利」卖卡卡与下方广平/引流广告已消失，同时顶部图标配色正常、附近车辆/停车围栏/扫码开锁/`特惠购卡`/`调研有礼`/`福利领卡` 均正常；
+3. **验证酒旅/旅游页**：确认酒店/机票/火车/门票度假页搜索框与入口正常、推荐大包与直播插卡已清除；
+4. **验证 `DisableSharkConfig` 加速效果**：杀掉美团进程后**冷启动两次**（让新下发的配置落盘生效），抓一次 30–60 秒 HAR，对比 `m-shark-traceid` 等待是否从 `1.41s / 14s` 显著下降；若无改善或出现异常，关闭 `DisableSharkConfig` 即可回退。
+5. 如需回退某个前置 Mock（例如 `coverLayer` 或 `recommend/home/v3`），直接关闭对应开关或将单行改回原 `response.json.jq` 即可。
