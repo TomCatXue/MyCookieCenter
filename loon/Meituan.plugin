@@ -7,8 +7,8 @@
 #!system = iOS,iPadOS
 #!loon_version = 3.5.1(998)
 #!type = normal
-#!version = 1.1.0
-#!date = 2026-12-20 13:45
+#!version = 1.1.1
+#!date = 2026-12-20 13:55
 #!tag = 去广告, 美团
 
 # 基于 nono（Xiang-0925/Loon-Plugins）精简稳定版优化，并结合 12.71.402 全量 HAR 实测升级：
@@ -17,13 +17,13 @@
 # 3. startupPicture / shoppingCartEntry / gwc_feed1_2265 / personalcenter_2154 / defaultword 及酒旅空接口改用 response.body.mock("json", ..., 200) 前置秒回。
 # 4. v1.1.0 新增：
 #    - [单车] CleanBikeAds：前置秒回 recommend/home/v3（清空回归用户福利卡与下方广平/引流广告）与 ads-hermes/dataflow/ack；保留扫车核心、禁停区公告、特惠购卡/调研有礼与卡券页「福利领卡」。
-#    - [酒旅] CleanTravelExtras：补齐 /channel/homepage/travel 漏网路径（保留 configs/user-located-scene/king-kong），前置秒回问卷/导流/遮罩/REACH横幅/端智能空包，并清理酒店列表直播插卡与角标。
+#    - [酒旅] CleanTravelExtras：前置秒回问卷/导流/遮罩/REACH横幅/端智能空包，并清理酒店列表直播插卡与角标（v1.1.1 起移除 /channel/homepage/travel，景点游玩与旅游度假完全放行不干预）。
 #    - [加速] DisableSharkConfig：实验性改写服务端 shark_switch/enableShark/mmpRequestShark/disAbleXXShark（不动单车开锁 Shark Push），尝试从源头消除冷启动 14s 排队与稳态 1.41s 回退等待。
 # 5. 安全边界：不拦截 api-phx.meituan.com/gis/api/v1/ad/*（实为城市区划映射）、不拦截 d.meituan.net（WAL 持久队列）、不拦截 channel/nano/gateway（通用多路网关）。
 
 [Argument]
 CleanBikeAds = switch,true,tag=[单车] 清理福利与下方广告,desc=清空骑车页回归用户福利卡、卖卡横幅与下方广平/引流广告，保留扫车找车与特惠购卡/调研有礼/福利领卡
-CleanTravelExtras = switch,true,tag=[酒旅] 深度清理推广与横幅,desc=前置秒回问卷/导流/遮罩/REACH横幅/端智能空包，清理旅游推荐大包与酒店列表直播插卡/角标
+CleanTravelExtras = switch,true,tag=[酒旅] 深度清理推广与横幅,desc=前置秒回问卷/导流/遮罩/REACH横幅/端智能空包，并清理酒店列表直播插卡/角标（不动景点游玩与旅游度假）
 DisableSharkConfig = switch,true,tag=[加速] 实验关闭 Shark 配置,desc=改写服务端 shark_switch/enableShark/mmpRequestShark/disAbleXXShark（不动单车开锁推送）；需冷启验证是否消除 1.4s/14s 等待
 
 [Rule]
@@ -110,7 +110,6 @@ response if ${url} ~= /^https?:\/\/mt-personalcenter\.meituan\.com\/usercenter\/
 response if ${url} ~= /^https?:\/\/apimobile\.meituan\.com\/group\/v1\/deal\/searchpage\/hotword\/city\/divide\/hotrecommend\//i && ${response.status} == 200 then response.json.jq(`if (.data?|type)=="object" then .data |= ((if (.segmentsV2|type)=="array" then .segmentsV2 |= map(if (type=="object") and (.hotwordSegments|type)=="array" then (.hotwordSegments |= map(select((type!="object") or ((.pageName as $n | ["EntranceHotwordsV2Hotwords","EntranceHotwordsV2ContentCard"] | index($n)) == null)))) | select(.hotwordSegments|length>0) else . end) else . end) | (if (.aiSearchBubble|type)=="object" and (.aiSearchBubble.bubbleTexts|type)=="array" then .aiSearchBubble.bubbleTexts=[] else . end)) else . end`)
 response if ${url} ~= /^https:\/\/apihotel\.meituan\.com(?::443)?\/naruto\/hotel\/core\/router\/poiinfo\/?(?:\?|$)/i && ${response.status} == 200 then response.json.jq(`if (.results?|type)=="array" then .results |= map(if (try (.data.data|type) catch null)=="object" then .data.data |= ((if (.navigation?|type)=="object" then del(.navigation.liveInfo) else . end) | (if .im.title?=="问一问" then del(.im) else . end)) else . end) else . end`)
 response if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/(?:accommodation|traffic)/i && ${response.status} == 200 then response.json.jq(`if (.moduleDataList?|type)=="array" then .moduleDataList |= map(select((type=="object") and (.moduleId?=="searcher-base" or .moduleId?=="capsule-word"))) else . end`)
-response if ${CleanTravelExtras} == true && ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/travel/i && ${response.status} == 200 then response.json.jq(`if (.moduleDataList?|type)=="array" then .moduleDataList |= map(select((type=="object") and (.moduleId?=="searcher-base" or .moduleId?=="capsule-word" or .moduleId?=="configs" or .moduleId?=="user-located-scene" or .moduleId?=="king-kong"))) else . end`)
 response if ${CleanTravelExtras} == true && ${url} ~= /^https:\/\/apihotel\.meituan\.com\/core\/searchapi\/(?:hotel|external)\/list(?:\?|$)/i && ${response.status} == 200 then response.json.jq(`if (.data?|type)=="object" then .data |= ((if (.topBannerArea?|type)=="array" then .topBannerArea=[] else . end) | (if (.plugincardArea.pluginCards?|type)=="array" then .plugincardArea.pluginCards=[] else . end) | (if (.hotelCells?|type)=="array" then .hotelCells |= map(if (.adsArea?|type)=="object" then .adsArea |= del(.adsInfo) else . end) else . end)) else . end`)
 
 # 实验性加速：改写服务端 Shark 开关（不动 h.meituan.com 的单车开锁 Shark Push）
@@ -121,8 +120,7 @@ response if ${DisableSharkConfig} == true && ${url} ~= /^https:\/\/portal-portm\
 response if ${DisableSharkConfig} == true && ${url} ~= /^https:\/\/dd\.meituan\.com\/config\/msc\/checkList/i && ${response.status} == 200 then response.json.jq(`if (.mscApps?|type)=="array" then .mscApps |= map(if (try (.basicInfo.extraConfig.targetPathPrefetch|type) catch null)=="object" then .basicInfo.extraConfig.targetPathPrefetch |= map_values(if (type=="object") and (.enableShark?|type)=="boolean" then .enableShark=false else . end) else . end) else . end`)
 
 [Script]
-request if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/(?:accommodation|traffic)/i && ${request.method} == "POST" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/meituan/meituan.js?v=affe2d39") with tag="美团·酒旅请求净化", timeout=10, requires_body=true
-request if ${CleanTravelExtras} == true && ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/travel/i && ${request.method} == "POST" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/meituan/meituan.js?v=affe2d39") with tag="美团·旅游请求净化", timeout=10, requires_body=true
+request if ${url} ~= /^https:\/\/apihotel\.meituan\.com\/channel\/homepage\/(?:accommodation|traffic)/i && ${request.method} == "POST" then script("https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/scripts/tools/meituan/meituan.js?v=6b37e419") with tag="美团·酒旅请求净化", timeout=10, requires_body=true
 
 [MitM]
 hostname = apimobile.meituan.com, feedguess.meituan.com, mop.meituan.com, mt-personalcenter.meituan.com, assistify.meituan.com, apihotel.meituan.com, bike.meituan.com, portal-portm.meituan.com, wmapi-mt.meituan.com, dd.meituan.com
