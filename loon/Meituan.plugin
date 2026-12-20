@@ -8,7 +8,7 @@
 #!loon_version = 3.5.1(998)
 #!type = normal
 #!version = 1.1.1
-#!date = 2026-12-20 13:55
+#!date = 2026-12-20 13:57
 #!tag = 去广告, 美团
 
 # 基于 nono（Xiang-0925/Loon-Plugins）精简稳定版优化，并结合 12.71.402 全量 HAR 实测升级：
