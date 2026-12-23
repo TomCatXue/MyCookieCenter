@@ -3,12 +3,12 @@
 @Name：拼多多打卡（自动获取 CK）（Loon 适配版）
 @Author：TG@ZenMoFiShi
 @Upstream：https://github.com/ZenmoFeiShi/Qx/blob/main/pdddk.js
-@Version：1.0.1
+@Version：1.0.2
 @使用：进入拼多多「百亿补贴会员页（打卡页）」触发请求自动捕获 CK；每天 08:18 自动打卡。
-@说明：基于上游 1.0.0 业务逻辑适配 Loon 运行层并保留 Quantumult X 兜底；1.0.1 收窄捕获到会员主页及活动接口，并补齐 Cookie token 同步。
+@说明：基于上游 1.0.0 业务逻辑适配 Loon 运行层并保留 Quantumult X 兜底；1.0.1 收窄捕获到会员主页及活动接口，1.0.2 保留首次获取与 CK 更新通知并做去重。
 */
 const PDD_NAME = "拼多多打卡";
-const SCRIPT_VERSION = "1.0.1";
+const SCRIPT_VERSION = "1.0.2";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
 const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
 const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
@@ -178,17 +178,26 @@ function pddCaptureRequest(req) {
         dirty = true;
     }
 
-    const tokenChanged = !!(st.token && st.token !== oldToken);
+    const previousObservedToken = st.lastObservedToken || "";
+    const firstCapture = !oldToken && !!st.token;
+    const tokenChanged = !!(oldToken && st.token && st.token !== oldToken);
+    const shouldNotify = (firstCapture || tokenChanged) && st.token !== previousObservedToken;
+    if (st.token && st.lastObservedToken !== st.token) {
+        st.lastObservedToken = st.token;
+        dirty = true;
+    }
     if (dirty) {
         st.updatedAt = Date.now();
         pddSave(st);
-        if (tokenChanged) {
+        if (shouldNotify) {
             pddLog("CK 已" + (oldToken ? "更新" : "获取") + "，Cookie 项数=" + Object.keys(st.cookies || {}).length + "，anti-token=" + (st.antiToken ? "有" : "无"));
             if (!oldToken) {
                 pddNotify("CK 获取成功", "登录凭证已自动保存，每日自动打卡");
             } else {
                 pddNotify("CK 已更新", "已捕获新的登录凭证");
             }
+        } else if (firstCapture || tokenChanged) {
+            pddLog("CK 已" + (oldToken ? "更新" : "获取") + "（已去重）");
         }
     }
 }
