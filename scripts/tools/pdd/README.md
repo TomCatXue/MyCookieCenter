@@ -1,6 +1,6 @@
 # 拼多多 · 自动捕获 CK 与每日打卡
 
-基于原作者 **TG@ZenMoFiShi** 的 [`ZenmoFeiShi/Qx/pdddk.js`](https://github.com/ZenmoFeiShi/Qx/blob/main/pdddk.js)（上游 `1.0.0`）制作 Loon 插件。自动捕获/刷新 CK、查询打卡状态、执行每日打卡、复查积分与通知内容均保留上游业务逻辑，仅适配 Loon 运行层并保留 Quantumult X 兼容。
+基于原作者 **TG@ZenMoFiShi** 的 [`ZenmoFeiShi/Qx/pdddk.js`](https://github.com/ZenmoFeiShi/Qx/blob/main/pdddk.js)（上游 `1.0.0`）制作 Loon 插件，当前本地适配版为 `1.0.1`。自动捕获/刷新 CK、查询打卡状态、执行每日打卡、复查积分与通知内容均保留上游业务逻辑；`1.0.1` 将捕获范围收窄到百亿补贴会员积分主页及其活动接口，并补齐页面 Cookie token 同步。
 
 ## 文件
 
@@ -14,17 +14,19 @@
 
 1. 在 Loon 中导入插件：
    `https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/refs/heads/main/loon/PDD.plugin`
-2. 打开拼多多 App，进入 **百亿补贴会员页（打卡页）** 一次，触发 `m.pinduoduo.net` / `mobile.yangkeduo.com` 请求并自动捕获登录凭证。
+2. 打开拼多多 App，进入 **百亿补贴会员页（打卡页）** 一次，触发页面请求（`tandy_vase.html?__rp_name=xbrand_points_landing`）与 `brand-burberry/bybt_point*` 活动接口后自动捕获登录凭证。
 3. 插件每天 **08:18** 自动查询并打卡；成功后等待 1 秒复查积分变化和连续打卡天数。
 4. 若通知提示 CK 不完整或已失效，重新打开百亿补贴会员打卡页一次即可刷新。
 
 > 当前脚本只执行每日打卡；遇到打卡抽奖日会跳过，不会自动抽奖。
-> 上游将活动页 Cookie 与 `api.pinduoduo.com` Cookie 分桶保存，打卡请求使用活动页 Cookie 与 `accesstoken`；仅命中 API 域名时可能提示 CK 不完整，请按步骤进入百亿补贴会员页。
+> 打开 App 首页、普通百亿补贴频道（`brand_activity_subsidy.html`）或其他 API 请求不会触发捕获与弹窗。
+> 上游将活动页 Cookie 与 `api.pinduoduo.com` Cookie 分桶保存；活动接口只携带 `api_uid` Cookie，用户 Cookie 来自会员主页。仅命中接口未命中主页时可能提示 CK 不完整，请按步骤进入会员主页。
 
 ## 捕获内容与行为
 
-- 从请求头按大小写不敏感方式读取 `cookie`、`accesstoken`、`anti-token`、`user-agent` 与 `referer`。
-- 合并 Cookie，并提取 `PDDAccessToken`、`pdd_user_id`、`pdd_user_uin`、`anti-token`、页面 Referer 与真实 UA。
+- 仅匹配 `https://m.pinduoduo.net/tandy_vase.html` 且查询参数包含 `__rp_name=xbrand_points_landing` 的会员主页，以及该页的 `/api/brand-burberry/bybt_point*` 活动接口；实测 HAR 中普通首页、`brand_activity_subsidy.html`、首页刷新及其他 API 均不会命中。
+- 会员主页请求通常只带 Cookie，脚本会从变化的 `PDDAccessToken` Cookie 同步 token；活动接口补充 `accesstoken`、`anti-token`、`pdduid` 与 Referer。
+- 从请求头按大小写不敏感方式读取 `cookie`、`accesstoken`、`anti-token`、`user-agent` 与 `referer`，提取 `pdd_user_id`、`pdd_user_uin`、真实 UA 与页面地址。
 - 首次捕获或 token 变化时通知；普通请求仅增量合并，不重复弹窗。
 - 打卡状态：
   - `can` → 执行 `manual_sign`，随后复查积分与连续打卡天数。
@@ -39,8 +41,10 @@
 - 通知：`$notify` → Loon `$notification.post`，保留 QX 兜底与原通知文案。
 - 回环保护：忽略脚本自身发往 `/proxy/api/api` 的请求，避免 Loon 对脚本请求再次触发捕获。
 - 设备绑定：移除上游 snippet 中绑定作者个人设备的 `require-devices`。
-- 插件层：补齐 Loon 元数据、1 条聚合请求捕获规则（覆盖上游 3 个域名）与每日 `18 8 * * *` 定时任务；打卡超时设为 90 秒。
-- 业务接口、请求载荷、状态判断、风控/鉴权错误码与通知内容未改动。
+- 捕获范围：仅保留 `m.pinduoduo.net/tandy_vase.html?__rp_name=xbrand_points_landing` 与 `api.pinduoduo.com/api/brand-burberry/bybt_point*` 的精确匹配，移除 `mobile.yangkeduo.com` 以及普通 `m.pinduoduo.net` / `api.pinduoduo.com` 全量捕获。
+- Cookie token 同步：目标页面请求没有 `accesstoken` 头时，会从变化后的 `PDDAccessToken` Cookie 更新本地 token，避免只依赖活动接口。
+- 插件层：补齐 Loon 元数据、1 条精确捕获规则与每日 `18 8 * * *` 定时任务；打卡超时设为 90 秒。
+- 业务接口、请求载荷、状态判断、风控/鉴权错误码与通知内容未改动；仅调整捕获范围与 Cookie token 同步。
 
 ## 来源与验证
 

@@ -1,14 +1,14 @@
-// 2026-12-19
+// 2026-12-23
 /*
 @Name：拼多多打卡（自动获取 CK）（Loon 适配版）
 @Author：TG@ZenMoFiShi
 @Upstream：https://github.com/ZenmoFeiShi/Qx/blob/main/pdddk.js
-@Version：1.0.0
+@Version：1.0.1
 @使用：进入拼多多「百亿补贴会员页（打卡页）」触发请求自动捕获 CK；每天 08:18 自动打卡。
-@说明：基于上游 1.0.0 业务逻辑适配 Loon 运行层并保留 Quantumult X 兜底；请求规则、接口、打卡逻辑与通知文案保持不变。
+@说明：基于上游 1.0.0 业务逻辑适配 Loon 运行层并保留 Quantumult X 兜底；1.0.1 收窄捕获到会员主页及活动接口，并补齐 Cookie token 同步。
 */
 const PDD_NAME = "拼多多打卡";
-const SCRIPT_VERSION = "1.0.0";
+const SCRIPT_VERSION = "1.0.1";
 const PDD_STATE_KEY = "pdd_qx_state_v1";
 const PDD_API_BASE = "https://m.pinduoduo.net/proxy/api/api";
 const PDD_DEFAULT_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Model/iPhone15,3 phh_ios_version/8.35.0 phh_ios_build/202612071710 pversion/0";
@@ -144,7 +144,7 @@ function pddCaptureRequest(req) {
             st.cookies.PDDAccessToken = hdrToken;
             dirty = true;
         }
-    } else if (!oldToken && web.PDDAccessToken) {
+    } else if (web.PDDAccessToken && web.PDDAccessToken !== oldToken) {
         st.token = web.PDDAccessToken;
         dirty = true;
     }

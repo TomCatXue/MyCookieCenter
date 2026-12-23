@@ -15,4 +15,4 @@
 | [`xianyu/`](./xianyu/) | 首页频道/信息流/个人页/开屏全量净化 | [`XianYu.plugin`](../../loon/XianYu.plugin) |
 | [`meituan/`](./meituan/) | 去广告精简流畅版（纯原生规则，已完全放行酒旅） | [`Meituan.plugin`](../../loon/Meituan.plugin) |
 | [`qqmusic/`](./qqmusic/) | QQ音乐签到、金币任务领奖与抽奖（TG@ZenMoFiShi 原作） | [`QQMusic.plugin`](../../loon/QQMusic.plugin) |
-| [`pdd/`](./pdd/) | 拼多多自动捕获 CK 与每日打卡（TG@ZenMoFiShi 原作） | [`PDD.plugin`](../../loon/PDD.plugin) |
+| [`pdd/`](./pdd/) | 拼多多会员主页捕获 CK 与每日打卡（TG@ZenMoFiShi 原作） | [`PDD.plugin`](../../loon/PDD.plugin) |
