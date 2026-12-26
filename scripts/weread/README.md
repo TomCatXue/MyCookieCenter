@@ -1,11 +1,11 @@
 # 微信读书
 
-Loon 负责凭据捕获与去广告，每日领卡、周二翻牌与周五限免任务统一由青龙脚本 [`ql_script/weread.js`](../../ql_script/weread.js) 执行。
+Loon 负责凭据捕获与去广告，每日领卡、翻牌抽奖（周二更新）与限免好书（周四更新）任务统一由青龙脚本 [`ql_script/weread.js`](../../ql_script/weread.js) 执行；翻牌与限免在各自更新周期内每日自动执行。
 
 | 文件 | 用途 | 配套配置 |
 | :--- | :--- | :--- |
 | [`weread_cookie.js`](./weread_cookie.js) | Loon 凭据捕获（写入 `weread_auth_v2` 并同步呆呆面板 `WEREAD_AUTH`） | [`DaiDaiPanel.plugin`](../../loon/DaiDaiPanel.plugin) |
-| [`ql_script/weread.js`](../../ql_script/weread.js) | 青龙主任务（领卡 + 周二翻牌 + 周五限免） | 环境变量 `WEREAD_AUTH` |
+| [`ql_script/weread.js`](../../ql_script/weread.js) | 青龙主任务（领卡 + 翻牌抽奖 + 限免好书） | 环境变量 `WEREAD_AUTH` |
 
 ## 青龙配置
 

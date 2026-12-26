@@ -28,7 +28,7 @@ ql repo https://github.com/TomCatXue/MyCookieCenter.git "ql_script" "" "README" 
 | [`telecom_daily.py`](./telecom_daily.py) | **中国电信** | `0 9 * * *`<br>(每天 09:00) | **中国电信** | **`dxlin`** | **全功能聚合版 (v2.2.1)**：签到金豆、连签奖励、金豆转盘、浏览与宠物任务、会员/权益抽奖、权益包领取、我的奖券大转盘与 AI奇遇赢Pad。单次登录全业务共享。 |
 | [`telecom_midnight_equity.py`](./telecom_midnight_equity.py) | **电信秒杀** | `59 23 * * *`<br>(每天 23:59) | **中国电信** | **`dxlin`** | 毫秒级多线程并发抢兑每月等级专属特权（话费券/视频月卡等），当月抢中后自动休眠，未抢中每天持续抢购。 |
 | [`unicom_daily.py`](./unicom_daily.py) | **中国联通** | `30 10 * * *`<br>(每天 10:30) | **中国联通** | **`chinaUnicomCookie`** | 首页签到、天天领现金、权益超市、沃云手机、爱听/阅读/云盘与区域专区等日常福利。 |
-| [`weread.js`](./weread.js) | **微信读书** | `0 23 * * *`<br>(每天 23:00) | **微信读书** | **`WEREAD_AUTH`** | 每日阅读时长领卡 + 周二翻牌抽奖 + 周五限免图书入架。内置纯 JS S-box 逆向签名引擎，长效脱机自愈换票。 |
+| [`weread.js`](./weread.js) | **微信读书** | `0 23 * * *`<br>(每天 23:00) | **微信读书** | **`WEREAD_AUTH`** | 每日阅读时长领卡 + 翻牌抽奖（周二更新）+ 限免好书入架（周四更新，周期内每日执行）。内置纯 JS S-box 逆向签名引擎，长效脱机自愈换票。 |
 | [`migu_music.js`](./migu_music.js) | **咪咕音乐** | `0 8 * * *`<br>(每天 08:00) | **咪咕音乐** | **`MIGU_AUTH`** | 每日签到 + 社区入口 + 听歌领 AI 豆 + 歌曲评论（默认从 10 句诗句随机取一句）。默认全开，仅彩铃设置默认关闭。 |
 | [`linli.py`](./linli.py) | **林里** | `10 10 * * *`<br>(每天 10:10) | **微信小程序** | **`YYB_SERVER`**<br>+ `LINLI_STORE_ID`<br>+ `LINLI_ACTIVITY_ID` | YYB 取码 → 企迈静默登录 → 林里签到。门店和签到活动是企迈业务参数，取码不能替代；需从签到页请求中抓取一次。 |
 | [`bibisheng.py`](./bibisheng.py) | **笔笔省** | `30 7 * * *`<br>(每天 07:30) | **微信小程序** | **`YYB_SERVER`** | YYB 取码 → `jscode` 会话 → 天天领券列表 → 领取每日免费券。 |

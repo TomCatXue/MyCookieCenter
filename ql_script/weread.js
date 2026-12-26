@@ -12,8 +12,8 @@
 ================================================================================
 @Name: 微信读书（青龙面板专版）
 @Author: TomCatXue
-@Version: 1.4.7
-@Updated: 2026-12-18
+@Version: 1.4.8
+@Updated: 2026-12-26
 ================================================================================
 使用说明：
 - 核心环境变量：
@@ -43,22 +43,22 @@ const CONFIG = {
     // 1. 【阅读时长领卡】：自动检查并兑换本周达标阅读时长与连续阅读天数奖励
     ENABLE_CLAIM: true,
 
-    // 2. 【翻牌游戏抽奖】：每周二自动执行翻牌抽奖（非周二自动跳过，设 FORCE_RUN=true 可强制执行）
+    // 2. 【翻牌游戏抽奖】：翻一翻每周二更新，更新后本周期内每天都自动翻牌（接口按剩余次数返回，翻完自动跳过）
     ENABLE_FLIP: true,
 
-    // 3. 【周五限免图书入架】：每周五自动拉取本期限免好书入架或助力兑换（非周五自动跳过，设 FORCE_RUN=true 可强制执行）
+    // 3. 【免费图书馆限免好书入架】：每周四更新，更新后本周期内每天都自动领取（每期最多 2 本，领满自动锁定）
     ENABLE_FREE: true,
 
     // 4. 【奖励偏好设置】：true = 优先书币（推荐）；false = 优先体验卡
     PREFER_COIN: true,
 
-    // 5. 【测试/强制执行模式】：平时请保持 false。设为 true 时无视星期几，立即强制把翻牌、限免全部执行一遍
+    // 5. 【调试模式】(历史遗留)：翻牌/限免现已改为各自周期内每日执行，此开关不再影响调度，保留兼容
     FORCE_RUN: false,
 
     // 6. 【备用凭证填入口】：推荐在青龙环境变量配置 WEREAD_AUTH。若不想配环境变量，也可直接将 JSON 粘贴在此引号内：
     MANUAL_AUTH: "",
 
-    // 7. 【周五限免助力小号凭证】：全自动路径A。推荐在青龙配置 WEREAD_HELPER_AUTH（支持换行/&填入多个小号）：
+    // 7. 【限免助力小号凭证】：全自动路径A。推荐在青龙配置 WEREAD_HELPER_AUTH（支持换行/&填入多个小号）：
     HELPER_AUTH: "",
 
     // 8. 【限免好书智能优选偏好】：支持面板环境变量 WEREAD_FREE_MODE 配置
@@ -100,7 +100,7 @@ const CONFIG = {
 // 常量与系统配置
 // ================================================================================
 const SCRIPT_NAME = "微信读书";
-const SCRIPT_VERSION = "1.4.7";
+const SCRIPT_VERSION = "1.4.8";
 const AUTH_KEY = "weread_auth_v2";
 const CACHE_FILE = "./weread_session.json";
 const API = "https://i.weread.qq.com";
@@ -650,7 +650,7 @@ async function runClaimTask(auth) {
 }
 
 // ============================================================
-// 4. 业务子任务二：每周二翻牌游戏自动抽奖 (Flip)
+// 4. 业务子任务二：翻牌游戏自动抽奖 (Flip)（翻一翻每周二更新，周期内每日可翻）
 // ============================================================
 async function runFlipTask(auth) {
     $.log("\n▶️ --- 开始执行任务：[翻牌抽奖游戏] ---");
@@ -911,7 +911,7 @@ async function runFlipTask(auth) {
     } else {
         result.details = `翻牌尝试未成功 (HTTP 异常)`;
     }
-    $.log(`[WeRead] ✅ [周二翻牌] 结果: ${result.details}`);
+    $.log(`[WeRead] ✅ [翻牌抽奖] 结果: ${result.details}`);
     return result;
 }
 
@@ -1217,7 +1217,7 @@ async function tryWebRenewal(helperAuth) {
 }
 
 // ============================================================
-// 5. 业务子任务三：每周五免费图书馆好书自动入架 (Free)
+// 5. 业务子任务三：免费图书馆限免好书自动入架 (Free)（每周四更新，周期内每日可领）
 // ============================================================
 async function runFreeTask(auth, helperAuth) {
     $.log("\n▶️ --- 开始执行任务：[限免好书入架] ---");
@@ -2045,24 +2045,25 @@ async function main() {
         });
     }
 
-    // 2. 检查子任务开关与星期几智能调度
+    // 2. 检查子任务开关（翻牌/限免按各自更新周期每日执行）
     const bjNow = new Date(Date.now() + 8 * 3600 * 1000);
-    const dayOfWeek = bjNow.getUTCDay(); // 0=周日, 2=周二, 5=周五
-    const isTuesday = dayOfWeek === 2;
-    const isFriday = dayOfWeek === 5;
+    const dayOfWeek = bjNow.getUTCDay(); // 0=周日, 2=周二(翻牌更新), 4=周四(免费图书馆更新)
     const forceRun = (typeof process !== "undefined" && process.env.FORCE_RUN !== undefined)
         ? String(process.env.FORCE_RUN).toLowerCase() === "true"
         : (CONFIG.FORCE_RUN || (typeof process !== "undefined" && process.argv && process.argv.includes("--force")));
 
-    // 开关由顶部 CONFIG 直接控制，兼顾环境变量覆盖；翻牌仅周二、限免仅周五，FORCE_RUN 可强制全跑
+    // 开关由顶部 CONFIG 直接控制，兼顾环境变量覆盖。
+    // 翻牌(周二更新)与限免(周四更新)并非“只在更新日当天”，而是各自周期内每天都执行：
+    // 接口按 remainingCount / 当期 vol 动态返回额度，翻完、领满后自动跳过，幂等安全。
     let envTasks = typeof process !== "undefined" ? process.env.WEREAD_TASKS : null;
     const canClaim = envTasks ? envTasks.includes("claim") : CONFIG.ENABLE_CLAIM;
-    const canFlip = (envTasks ? envTasks.includes("flip") : CONFIG.ENABLE_FLIP) && (isTuesday || forceRun);
-    const canFree = (envTasks ? envTasks.includes("free") : CONFIG.ENABLE_FREE) && (isFriday || forceRun);
+    const canFlip = envTasks ? envTasks.includes("flip") : CONFIG.ENABLE_FLIP;
+    const canFree = envTasks ? envTasks.includes("free") : CONFIG.ENABLE_FREE;
 
     const bjTimeStr = bjNow.toISOString().replace("T", " ").slice(0, 19);
     $.log(`📅 当前时间: ${bjTimeStr} (北京时间·星期${["日", "一", "二", "三", "四", "五", "六"][dayOfWeek]})`);
-    $.log(`⚙️ 任务队列: [阅读领卡: ${canClaim ? '执行' : '跳过'}] [周二翻牌: ${canFlip ? '执行' : (isTuesday ? '已禁用' : '非周二跳过')}] [周五限免: ${canFree ? '执行' : (isFriday ? '已禁用' : '非周五跳过')}]`);
+    if (forceRun) $.log(`🔧 调试模式已开启 (FORCE_RUN/--force)：翻牌与限免已按周期每日执行，此开关仅保留兼容`);
+    $.log(`⚙️ 任务队列: [阅读领卡: ${canClaim ? '执行' : '跳过'}] [翻牌抽奖: ${canFlip ? '执行' : '已禁用'}] [限免好书: ${canFree ? '执行' : '已禁用'}]`);
 
     // 3. 助力小号每日主动心跳保活与自动换票 (对齐 findmover/wxread 每日活跃机制，消除7天休眠超时)
     let configuredHelpers = getHelperAuthList();
@@ -2100,12 +2101,12 @@ async function main() {
             resClaim = await runClaimTask(auth);
         }
 
-        // 任务 2: 周二翻牌游戏
+        // 任务 2: 翻牌游戏 (周二更新，周期内每日执行)
         if (canFlip) {
             resFlip = await runFlipTask(auth);
         }
 
-        // 任务 3: 周五限免图书入架 (支持多小号轮替助力)
+        // 任务 3: 免费图书馆限免好书 (周四更新，周期内每日执行，支持多小号轮替助力)
         if (canFree) {
             let helpers = getHelperAuthList();
             if (!helpers.length && accounts.length > 1) {
@@ -2150,12 +2151,11 @@ async function main() {
             bullets.push(`• 阅读达标领卡: ${claimText}`);
         }
 
-        // 仅在周二翻牌当天 (或 forceRun 强制执行) 时才在通知中显示翻牌任务
+        // 翻牌/限免在各自周期内每日执行，有结果即显示（无额度/已领满时仅输出简短状态）
         if (canFlip && resFlip) {
             bullets.push(`• 翻牌抽奖游戏: ${flipText}`);
         }
 
-        // 仅在周五限免当天 (或 forceRun 强制执行) 时才在通知中显示限免入架任务
         if (canFree && resFree) {
             bullets.push(`• 限免好书入架: ${freeText}`);
         }
